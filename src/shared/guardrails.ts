@@ -93,38 +93,40 @@ export function evaluateDeliverability(
   const checks: GuardrailCheck[] = [
     {
       id: 'plain_text',
-      label: 'Plain-text only',
+      label: 'Clean plain text',
       passed: plainTextOnly,
       detail: plainTextOnly
-        ? '0 HTML tags · 0 markdown'
+        ? 'No messy formatting'
         : hasHtml
-          ? 'HTML tags detected'
-          : 'Markdown syntax detected',
+          ? 'Remove HTML tags'
+          : 'Remove markdown formatting',
     },
     {
       id: 'link_cap',
-      label: `Links <= ${maxLinks}`,
+      label: 'Link limit',
       passed: linkCountOk,
-      detail: `${linkCount} / ${maxLinks} bare URL${maxLinks === 1 ? '' : 's'}`,
+      detail: `${linkCount} of ${maxLinks} link${maxLinks === 1 ? '' : 's'} allowed`,
     },
     {
       id: 'word_count',
-      label: 'Concise length (<= 175 words)',
+      label: 'Easy-to-read length',
       passed: wordCountOk,
       detail:
         wordCount === 0
           ? '0 words'
           : wordCount < 40
-            ? `${wordCount} words (too brief)`
+            ? `${wordCount} words (a bit short)`
             : wordCount > 175
-              ? `${wordCount} words (trim under 175)`
-              : `${wordCount} words (conversational length)`,
+              ? `${wordCount} words (try under 175)`
+              : `${wordCount} words (great length)`,
     },
     {
       id: 'spam_triggers',
-      label: 'Zero spam/ad triggers',
+      label: 'Natural wording',
       passed: zeroSpamTriggers,
-      detail: zeroSpamTriggers ? 'Clean peer-to-peer copy' : `Flagged: ${spamHits.join(', ')}`,
+      detail: zeroSpamTriggers
+        ? 'Sounds human & friendly'
+        : `Consider rewording: ${spamHits.join(', ')}`,
     },
   ];
 

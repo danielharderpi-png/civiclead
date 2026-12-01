@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Zap } from 'lucide-react';
+import { Building2, Download, Mail, Search, Send, SlidersHorizontal } from 'lucide-react';
 import { DiscoveryView } from './components/DiscoveryView.tsx';
 import { EngineSetupModal } from './components/EngineSetupModal.tsx';
 import { ExportBatchModal } from './components/ExportBatchModal.tsx';
@@ -102,9 +102,6 @@ export default function App() {
               SETTINGS_STORAGE_KEY,
               JSON.stringify(sanitizeSettingsForBrowserStorage(normalized))
             );
-            if (!normalized.configured) {
-              setEngineModalOpen(true);
-            }
           }
         }
         if (profileRes.ok) {
@@ -203,79 +200,103 @@ export default function App() {
     (l) => l.status === 'pending_review' || l.status === 'approved'
   ).length;
 
+  const isAiReady =
+    settings.extractionMode === 'manual_batch' ||
+    (settings.extractionMode === 'local_llm'
+      ? Boolean(settings.localConfig.baseUrl.trim() && settings.localConfig.modelId.trim())
+      : Boolean(settings.externalConfig.baseUrl.trim() && settings.externalConfig.modelId.trim()));
+
   return (
-    <div className="min-h-screen bg-[#0d0f12] text-[#e6e9ef]">
+    <div className="min-h-screen bg-[#f6f7f9] text-slate-900">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#232832] bg-[#0d0f12]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-8 px-6 py-3.5">
-          {/* Zone 1: Single-line Wordmark */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-3">
+          {/* Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('discovery')}
-            className="text-base font-bold tracking-tight text-[#e6e9ef] whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 rounded-xl py-0.5 text-left"
           >
-            CivicLead Engine
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+              <Send className="h-4 w-4" />
+            </span>
+            <span className="text-base font-bold tracking-tight text-slate-900">CivicLead</span>
           </button>
 
-          {/* Zone 2: Clean Typography Nav Links */}
-          <nav className="flex items-center gap-6 text-xs font-medium" aria-label="Workspace navigation">
+          {/* Primary 3-Step Pill Navigation */}
+          <nav
+            className="flex items-center gap-1 rounded-full bg-slate-100/90 p-1"
+            aria-label="Workspace navigation"
+          >
             <button
               type="button"
               onClick={() => setActiveTab('discovery')}
-              className={`border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'discovery'
-                  ? 'border-[#f59e0b] text-[#e6e9ef]'
-                  : 'border-transparent text-[#9aa3b2] hover:text-[#e6e9ef]'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Discovery
+              <Search className="h-3.5 w-3.5" />
+              Find Leads
             </button>
+
             <button
               type="button"
               onClick={() => setActiveTab('review')}
-              className={`inline-flex items-center gap-1.5 border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'review'
-                  ? 'border-[#f59e0b] text-[#e6e9ef]'
-                  : 'border-transparent text-[#9aa3b2] hover:text-[#e6e9ef]'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span>Review Queue</span>
+              <Mail className="h-3.5 w-3.5" />
+              <span>Email Drafts</span>
               {enrichedDraftCount > 0 && (
-                <span className="border border-emerald-500/50 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300 tabular-nums">
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 tabular-nums border border-indigo-200/80">
                   {enrichedDraftCount}
                 </span>
               )}
             </button>
+
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className={`border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'settings'
-                  ? 'border-[#f59e0b] text-[#e6e9ef]'
-                  : 'border-transparent text-[#9aa3b2] hover:text-[#e6e9ef]'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Product Profile
+              <Building2 className="h-3.5 w-3.5" />
+              My Business
             </button>
           </nav>
 
-          {/* Zone 3: Engine Setup & Secondary Export Action */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => openEngineSetup()}
-              className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3.5 py-2 text-xs font-medium text-[#38bdf8] transition-colors hover:border-[#38bdf8] whitespace-nowrap shrink-0"
-            >
-              <Zap className="h-3.5 w-3.5" />
-              Configure AI Engine
-            </button>
+          {/* Secondary Utility Actions */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setExportOpen(true)}
-              className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3.5 py-2 text-xs font-medium text-[#9aa3b2] transition-colors hover:border-[#38bdf8] hover:text-[#e6e9ef] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
-              <Download className="h-3.5 w-3.5" />
-              Export Batch
+              <Download className="h-4 w-4 text-slate-500" />
+              Export
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openEngineSetup()}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <SlidersHorizontal className="h-4 w-4 text-slate-500" />
+              <span>AI Settings</span>
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isAiReady ? 'bg-emerald-500' : 'bg-amber-400'
+                }`}
+                aria-hidden="true"
+              />
             </button>
           </div>
         </div>
@@ -283,9 +304,9 @@ export default function App() {
 
       <main>
         {loadingInitial ? (
-          <div className="mx-auto max-w-[1440px] space-y-4 px-6 py-6">
-            <div className="h-44 animate-pulse border border-[#232832] bg-[#13161b]" />
-            <div className="h-64 animate-pulse border border-[#232832] bg-[#13161b]" />
+          <div className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+            <div className="h-48 animate-pulse rounded-2xl border border-slate-200/80 bg-white" />
+            <div className="h-72 animate-pulse rounded-2xl border border-slate-200/80 bg-white" />
           </div>
         ) : (
           <>
@@ -300,6 +321,7 @@ export default function App() {
                 onOpenManualBatch={(selected) => setManualBatchLeads(selected)}
                 onOpenEngineSetup={(mode) => openEngineSetup(mode)}
                 onGoToReview={() => setActiveTab('review')}
+                onGoToBusinessProfile={() => setActiveTab('settings')}
               />
             )}
             {activeTab === 'review' && (

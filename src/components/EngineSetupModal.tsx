@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Cpu,
   Eye,
   EyeOff,
@@ -39,6 +40,7 @@ export function EngineSetupModal({
   const [draft, setDraft] = useState<UserSettings>(settings);
   const [showApiKey, setShowApiKey] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -48,12 +50,19 @@ export function EngineSetupModal({
   } | null>(null);
   const comboboxRef = useRef<HTMLDivElement | null>(null);
 
+  const activeSlot: 'localConfig' | 'externalConfig' =
+    draft.extractionMode === 'local_llm' ? 'localConfig' : 'externalConfig';
+  const activeConfig: OpenAiEngineConfig = draft[activeSlot];
+
   useEffect(() => {
     if (open) {
+      const nextMode = initialMode || settings.extractionMode;
       setDraft({
         ...settings,
-        extractionMode: initialMode || settings.extractionMode,
+        extractionMode: nextMode,
       });
+      const slot = nextMode === 'local_llm' ? 'localConfig' : 'externalConfig';
+      setAdvancedOpen(settings[slot].preset === 'custom' && nextMode !== 'manual_batch');
       setShowApiKey(false);
       setDropdownOpen(false);
       setFeedback(null);
@@ -70,10 +79,6 @@ export function EngineSetupModal({
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [dropdownOpen]);
-
-  const activeSlot: 'localConfig' | 'externalConfig' =
-    draft.extractionMode === 'local_llm' ? 'localConfig' : 'externalConfig';
-  const activeConfig: OpenAiEngineConfig = draft[activeSlot];
 
   const filteredModels = useMemo(() => {
     const q = activeConfig.modelId.trim().toLowerCase();
@@ -101,6 +106,9 @@ export function EngineSetupModal({
   const handleSelectPreset = (presetId: ProviderPresetId) => {
     const preset = PROVIDER_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
+    if (preset.id === 'custom') {
+      setAdvancedOpen(true);
+    }
     setDraft((prev) => {
       const nextMode: ExtractionMode =
         preset.category === 'local'
@@ -127,7 +135,7 @@ export function EngineSetupModal({
 
   const handleFetchModels = async () => {
     if (!activeConfig.baseUrl.trim()) {
-      setFeedback({ ok: false, message: 'Enter or select a Provider Base URL first.' });
+      setFeedback({ ok: false, message: 'Pick an AI Service or enter a Base URL in Technical Settings first.' });
       return;
     }
     setFetchingModels(true);
@@ -147,7 +155,7 @@ export function EngineSetupModal({
           ok: false,
           message:
             data.error ||
-            'Could not fetch /models. You can still type any custom Model ID manually below.',
+            'Could not load models automatically. You can still type a model name below.',
         });
         return;
       }
@@ -162,13 +170,13 @@ export function EngineSetupModal({
         ok: true,
         message:
           models.length > 0
-            ? `Fetched ${models.length} text model(s) from ${data.endpointUsed}. Pick from the dropdown or type any custom Model ID.`
-            : `Connected to ${data.endpointUsed}, no text models returned — type your Model ID manually below.`,
+            ? `Loaded ${models.length} available model(s). Choose one from the list.`
+            : 'Connected, but no models were listed. Type your model name below.',
       });
     } catch (err) {
       setFeedback({
         ok: false,
-        message: err instanceof Error ? err.message : 'Failed to fetch models',
+        message: err instanceof Error ? err.message : 'Failed to load models',
       });
     } finally {
       setFetchingModels(false);
@@ -177,11 +185,11 @@ export function EngineSetupModal({
 
   const handleTestConnection = async () => {
     if (!activeConfig.baseUrl.trim()) {
-      setFeedback({ ok: false, message: 'Enter or select a Provider Base URL first.' });
+      setFeedback({ ok: false, message: 'Select an AI Service or enter a Base URL first.' });
       return;
     }
     if (!activeConfig.modelId.trim()) {
-      setFeedback({ ok: false, message: 'Select or type a Model ID before testing.' });
+      setFeedback({ ok: false, message: 'Choose or type an AI Model before testing.' });
       return;
     }
     setTestingConnection(true);
@@ -206,7 +214,7 @@ export function EngineSetupModal({
       }
       setFeedback({
         ok: true,
-        message: `Verified ${activeConfig.modelId.trim()} via ${data.endpointUsed} (${data.latencyMs}ms · reply: "${data.reply}").`,
+        message: `Connected! ${activeConfig.modelId.trim()} is ready (${data.latencyMs}ms).`,
       });
     } catch (err) {
       setFeedback({
@@ -235,74 +243,75 @@ export function EngineSetupModal({
     onClose();
   };
 
+  const modeChoices: Array<{
+    id: ExtractionMode;
+    icon: typeof Sparkles;
+    title: string;
+    badge: string;
+    badgeClasses: string;
+    subtitle: string;
+  }> = [
+    {
+      id: 'manual_batch',
+      icon: Sparkles,
+      title: 'Copy & Paste with ChatGPT / Claude',
+      badge: 'Free · Easiest',
+      badgeClasses: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      subtitle:
+        'No accounts or API keys required. Copy a prompt into any AI chat you already use and paste the reply back.',
+    },
+    {
+      id: 'external_api',
+      icon: Globe,
+      title: 'Connect an AI Account (Automatic)',
+      badge: '1-Click Drafts',
+      badgeClasses: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+      subtitle:
+        'Generate drafts automatically inside CivicLead using OpenAI, Google Gemini, OpenRouter, or Groq.',
+    },
+    {
+      id: 'local_llm',
+      icon: Cpu,
+      title: 'Local AI on This Computer',
+      badge: 'Free · Private',
+      badgeClasses: 'border-slate-200 bg-slate-100 text-slate-700',
+      subtitle:
+        'Use a local AI app running on your own computer like Ollama or LM Studio.',
+    },
+  ];
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="engine-setup-title"
     >
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col border border-[#323947] bg-[#13161b]">
-        <div className="flex items-center justify-between border-b border-[#232832] px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <Zap className="h-4 w-4 text-[#f59e0b]" />
-            <div>
-              <h2 id="engine-setup-title" className="text-base font-semibold text-[#e6e9ef]">
-                Configure AI Engine (OpenAI-Compatible)
-              </h2>
-              <p className="mt-0.5 text-xs text-[#9aa3b2]">
-                100% provider-agnostic proxy persisted in local SQLite &amp;{' '}
-                <span className="font-mono text-[#e6e9ef]">user-settings.json</span> — zero hardcoded models or keys.
-              </p>
-            </div>
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
+          <div>
+            <h2 id="engine-setup-title" className="text-lg font-semibold text-slate-900">
+              AI Writing Settings
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Choose how you&apos;d like CivicLead to write your outreach emails.
+            </p>
           </div>
           <button
             type="button"
             onClick={handleDismiss}
-            className="border border-[#232832] p-1.5 text-[#9aa3b2] hover:text-[#e6e9ef]"
-            aria-label="Close engine setup"
+            className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close AI settings"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-6">
-          {/* Extraction Mode Selector Cards */}
-          <div className="space-y-2.5">
-            {(
-              [
-                {
-                  id: 'manual_batch',
-                  icon: Sparkles,
-                  title: 'A. Manual Batch Mode ($0.00)',
-                  badge: 'Zero API Config',
-                  subtitle:
-                    'Export crawled website prompts and paste JSON from any external AI chat window.',
-                },
-                {
-                  id: 'local_llm',
-                  icon: Cpu,
-                  title: 'B. Local LLM ($0.00)',
-                  badge: draft.localConfig.modelId || 'No model configured',
-                  subtitle:
-                    'Connect to Ollama, LM Studio, or any local OpenAI-compatible inference server on your machine.',
-                },
-                {
-                  id: 'external_api',
-                  icon: Globe,
-                  title: 'C. External API (BYO Key)',
-                  badge: draft.externalConfig.modelId || 'No model configured',
-                  subtitle:
-                    'Connect any OpenAI-compatible cloud provider (Gemini OpenAI-Compat, OpenRouter, OpenAI, Groq, or custom URL).',
-                },
-              ] as Array<{
-                id: ExtractionMode;
-                icon: typeof Sparkles;
-                title: string;
-                badge: string;
-                subtitle: string;
-              }>
-            ).map((opt) => {
+        {/* Body */}
+        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          <div className="space-y-3">
+            {modeChoices.map((opt) => {
               const Icon = opt.icon;
               const active = draft.extractionMode === opt.id;
               return (
@@ -311,65 +320,55 @@ export function EngineSetupModal({
                   type="button"
                   onClick={() => {
                     setDraft((prev) => ({ ...prev, extractionMode: opt.id }));
+                    if (opt.id !== 'manual_batch') {
+                      const slot = opt.id === 'local_llm' ? 'localConfig' : 'externalConfig';
+                      setAdvancedOpen(draft[slot].preset === 'custom');
+                    }
                     setFeedback(null);
                     setDropdownOpen(false);
                   }}
-                  className={`flex w-full items-start gap-3 border p-3.5 text-left transition-colors ${
+                  className={`flex w-full items-start gap-3.5 rounded-2xl border p-4 text-left transition-all ${
                     active
-                      ? 'border-[#f59e0b] bg-[#171b21]'
-                      : 'border-[#232832] bg-[#0d0f12] hover:border-[#323947]'
+                      ? 'border-indigo-500 bg-indigo-50/50 ring-2 ring-indigo-500/15'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
                   }`}
                 >
-                  <Icon
-                    className={`mt-0.5 h-4 w-4 shrink-0 ${
-                      active ? 'text-[#f59e0b]' : 'text-[#9aa3b2]'
+                  <span
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
                     }`}
-                  />
-                  <div className="flex-1 min-w-0">
+                  >
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={`text-xs font-semibold ${
-                          active ? 'text-[#f59e0b]' : 'text-[#e6e9ef]'
-                        }`}
-                      >
-                        {opt.title}
-                      </span>
+                      <span className="text-sm font-semibold text-slate-900">{opt.title}</span>
                       <div className="flex items-center gap-2">
-                        <span className="max-w-[220px] truncate font-mono text-[11px] text-[#38bdf8]">
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${opt.badgeClasses}`}
+                        >
                           {opt.badge}
                         </span>
-                        {active && <CheckCircle2 className="h-4 w-4 text-[#f59e0b] shrink-0" />}
+                        {active && <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-600" />}
                       </div>
                     </div>
-                    <p className="mt-1 text-xs leading-relaxed text-[#9aa3b2]">{opt.subtitle}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">{opt.subtitle}</p>
                   </div>
                 </button>
               );
             })}
           </div>
 
-          {/* Unified OpenAI-Compatible Configuration Panel */}
+          {/* Connection Settings for Automatic / Local AI */}
           {draft.extractionMode !== 'manual_batch' && (
-            <div className="space-y-4 border border-[#232832] bg-[#0d0f12] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#232832] pb-2.5">
-                <span className="font-mono text-xs font-semibold text-[#f59e0b]">
-                  {draft.extractionMode === 'local_llm'
-                    ? 'Local OpenAI-Compatible Endpoint'
-                    : 'External API (BYO Key) — OpenAI-Compatible Endpoint'}
-                </span>
-                <span className="font-mono text-[10px] text-[#9aa3b2]">
-                  POST &#123;BaseURL&#125;/chat/completions (Server Proxy)
-                </span>
-              </div>
-
-              {/* a) Provider Preset Selector + Editable Base URL */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block text-xs">
-                  <span className="text-[11px] text-[#9aa3b2]">Provider Preset</span>
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">AI Service</span>
                   <select
                     value={activeConfig.preset}
                     onChange={(e) => handleSelectPreset(e.target.value as ProviderPresetId)}
-                    className="mt-1 w-full border border-[#232832] bg-[#13161b] px-3 py-2 text-xs text-[#e6e9ef] focus:border-[#f59e0b] focus:outline-none"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
                   >
                     {PROVIDER_PRESETS.map((preset) => (
                       <option key={preset.id} value={preset.id}>
@@ -379,58 +378,37 @@ export function EngineSetupModal({
                   </select>
                 </label>
 
-                <label className="block text-xs">
-                  <span className="text-[11px] text-[#9aa3b2]">Base URL (Editable)</span>
-                  <input
-                    type="text"
-                    value={activeConfig.baseUrl}
-                    onChange={(e) => updateActiveConfig({ baseUrl: e.target.value })}
-                    placeholder="e.g., http://localhost:11434/v1 or https://api.openai.com/v1"
-                    className="mt-1 w-full border border-[#232832] bg-[#13161b] px-3 py-2 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                  />
-                </label>
+                {draft.extractionMode === 'external_api' && (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600">API Key</label>
+                    <div className="mt-1.5 flex items-center rounded-xl border border-slate-200 bg-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/15">
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        value={activeConfig.apiKey}
+                        onChange={(e) => updateActiveConfig({ apiKey: e.target.value })}
+                        autoComplete="off"
+                        placeholder="Paste your API key"
+                        className="w-full bg-transparent px-3.5 py-2.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowApiKey((v) => !v)}
+                        className="px-3 py-2 text-slate-400 hover:text-slate-700"
+                        aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                      >
+                        {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* b) Password-Masked API Key */}
-              <div>
-                <label className="block text-[11px] text-[#9aa3b2]">
-                  API Key{' '}
-                  {draft.extractionMode === 'local_llm'
-                    ? '(optional for local servers)'
-                    : '(stored locally, never hardcoded)'}
-                </label>
-                <div className="mt-1 flex items-center border border-[#232832] bg-[#13161b] focus-within:border-[#f59e0b]">
-                  <input
-                    type={showApiKey ? 'text' : 'password'}
-                    value={activeConfig.apiKey}
-                    onChange={(e) => updateActiveConfig({ apiKey: e.target.value })}
-                    autoComplete="off"
-                    placeholder={
-                      draft.extractionMode === 'local_llm'
-                        ? 'Leave blank for local Ollama / LM Studio'
-                        : 'Paste your provider API key'
-                    }
-                    className="w-full bg-transparent px-3 py-2 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowApiKey((v) => !v)}
-                    className="px-3 py-2 text-[#9aa3b2] hover:text-[#e6e9ef]"
-                    aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
-                  >
-                    {showApiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* c) Dynamic Model Selector + Search/Custom Combobox + Fetch Models + d) Test Connection */}
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-end gap-2.5">
-                  <div ref={comboboxRef} className="relative min-w-[240px] flex-1">
-                    <label className="block text-[11px] text-[#9aa3b2]">
-                      Model ID (Search fetched models or type any custom ID)
-                    </label>
-                    <div className="mt-1 flex items-center border border-[#232832] bg-[#13161b] focus-within:border-[#f59e0b]">
+              {/* AI Model Selector */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  <div ref={comboboxRef} className="relative min-w-[220px] flex-1">
+                    <label className="block text-xs font-medium text-slate-600">AI Model</label>
+                    <div className="mt-1.5 flex items-center rounded-xl border border-slate-200 bg-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/15">
                       <input
                         type="text"
                         value={activeConfig.modelId}
@@ -441,34 +419,29 @@ export function EngineSetupModal({
                           updateActiveConfig({ modelId: e.target.value });
                           if (activeConfig.discoveredModels.length > 0) setDropdownOpen(true);
                         }}
-                        placeholder="Type any Model ID or click Fetch Models"
-                        className="w-full bg-transparent px-3 py-2 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:outline-none"
+                        placeholder="Type a model name or click Load Models"
+                        className="w-full bg-transparent px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
                       />
                       {activeConfig.discoveredModels.length > 0 && (
                         <button
                           type="button"
                           onClick={() => setDropdownOpen((v) => !v)}
-                          aria-label="Toggle fetched models list"
-                          className="border-l border-[#232832] px-2.5 py-2 text-[#9aa3b2] hover:text-[#e6e9ef]"
+                          aria-label="Toggle loaded models list"
+                          className="border-l border-slate-200 px-3 py-2.5 text-slate-400 hover:text-slate-700"
                         >
-                          <ChevronDown className="h-3.5 w-3.5" />
+                          <ChevronDown className="h-4 w-4" />
                         </button>
                       )}
                     </div>
 
                     {dropdownOpen && activeConfig.discoveredModels.length > 0 && (
-                      <div className="absolute z-20 mt-1 max-h-52 w-full overflow-y-auto border border-[#323947] bg-[#13161b] shadow-xl">
-                        <div className="sticky top-0 flex items-center justify-between border-b border-[#232832] bg-[#0d0f12] px-3 py-1.5 font-mono text-[10px] text-[#9aa3b2]">
-                          <span>
-                            {filteredModels.length} text model(s)
-                            {activeConfig.discoveredModels.length !== filteredModels.length
-                              ? ` (filtered from ${activeConfig.discoveredModels.length})`
-                              : ''}
-                          </span>
+                      <div className="absolute z-20 mt-1.5 max-h-52 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                        <div className="sticky top-0 flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-xs text-slate-500">
+                          <span>{filteredModels.length} model(s)</span>
                           <button
                             type="button"
                             onClick={() => setDropdownOpen(false)}
-                            className="text-[#9aa3b2] hover:text-[#e6e9ef]"
+                            className="font-medium text-slate-600 hover:text-slate-900"
                           >
                             Close
                           </button>
@@ -483,14 +456,14 @@ export function EngineSetupModal({
                                 updateActiveConfig({ modelId: modelName });
                                 setDropdownOpen(false);
                               }}
-                              className={`flex w-full items-center justify-between px-3 py-1.5 text-left font-mono text-xs transition-colors ${
+                              className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors ${
                                 isSelected
-                                  ? 'bg-[#171b21] text-[#f59e0b]'
-                                  : 'text-[#e6e9ef] hover:bg-[#171b21]'
+                                  ? 'bg-indigo-50 font-medium text-indigo-700'
+                                  : 'text-slate-700 hover:bg-slate-50'
                               }`}
                             >
                               <span className="truncate">{modelName}</span>
-                              {isSelected && <Check className="h-3 w-3 shrink-0 text-[#f59e0b]" />}
+                              {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-indigo-600" />}
                             </button>
                           );
                         })}
@@ -502,21 +475,21 @@ export function EngineSetupModal({
                     type="button"
                     disabled={fetchingModels || testingConnection}
                     onClick={handleFetchModels}
-                    className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3.5 py-2 text-xs font-medium text-[#38bdf8] hover:border-[#38bdf8] disabled:opacity-50 whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap"
                   >
                     {fetchingModels ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <RefreshCw className="h-3.5 w-3.5" />
+                      <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
                     )}
-                    Fetch Models
+                    Load Models
                   </button>
 
                   <button
                     type="button"
                     disabled={testingConnection || fetchingModels}
                     onClick={handleTestConnection}
-                    className="inline-flex items-center gap-1.5 border border-[#f59e0b]/60 bg-[#171b21] px-3.5 py-2 text-xs font-medium text-[#f59e0b] hover:border-[#f59e0b] disabled:opacity-50 whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 whitespace-nowrap"
                   >
                     {testingConnection ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -526,53 +499,104 @@ export function EngineSetupModal({
                     Test Connection
                   </button>
                 </div>
-
-                {activeConfig.discoveredModels.length > 0 && (
-                  <p className="font-mono text-[10px] text-[#697386]">
-                    {activeConfig.discoveredModels.length} non-embedding text model(s) cached. Clear text in Model ID to view full list or type any custom ID.
-                  </p>
-                )}
               </div>
 
               {feedback && (
                 <div
-                  className={`border px-3 py-2 font-mono text-[11px] ${
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                     feedback.ok
-                      ? 'border-emerald-500/30 bg-emerald-950/20 text-emerald-300'
-                      : 'border-amber-500/40 bg-amber-950/20 text-amber-200'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
                   }`}
                 >
                   {feedback.message}
                 </div>
               )}
+
+              {/* Collapsible Technical / Advanced Settings */}
+              <div className="border-t border-slate-200/80 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+                >
+                  {advancedOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                  Technical / Advanced Settings
+                </button>
+
+                {advancedOpen && (
+                  <div className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-600">
+                        Custom Base URL (OpenAI-compatible)
+                      </span>
+                      <input
+                        type="text"
+                        value={activeConfig.baseUrl}
+                        onChange={(e) => updateActiveConfig({ baseUrl: e.target.value })}
+                        placeholder="http://localhost:11434/v1"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                      />
+                    </label>
+
+                    {draft.extractionMode === 'local_llm' && (
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600">
+                          Local API Key (optional)
+                        </label>
+                        <div className="mt-1 flex items-center rounded-xl border border-slate-200 bg-slate-50 focus-within:border-indigo-500 focus-within:bg-white">
+                          <input
+                            type={showApiKey ? 'text' : 'password'}
+                            value={activeConfig.apiKey}
+                            onChange={(e) => updateActiveConfig({ apiKey: e.target.value })}
+                            autoComplete="off"
+                            placeholder="Leave blank for Ollama / LM Studio"
+                            className="w-full bg-transparent px-3 py-2 font-mono text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowApiKey((v) => !v)}
+                            className="px-3 py-2 text-slate-400 hover:text-slate-700"
+                            aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                          >
+                            {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1 font-mono text-xs text-slate-400">
+                      <div>Endpoint: POST &#123;BaseURL&#125;/chat/completions</div>
+                      <div>Local database path: {draft.dbPath}</div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
-
-          {/* Local Persistence Path */}
-          <div className="border border-[#232832] bg-[#0d0f12] px-4 py-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[#9aa3b2]">Local SQLite Ledger Path:</span>
-              <span className="font-mono text-[#e6e9ef]">{draft.dbPath}</span>
-            </div>
-          </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-[#232832] px-6 py-4">
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
           <button
             type="button"
             onClick={handleDismiss}
-            className="border border-[#232832] px-4 py-2 text-xs font-medium text-[#9aa3b2] hover:text-[#e6e9ef]"
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            Continue with Current Mode
+            Cancel
           </button>
           <button
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="inline-flex items-center gap-2 bg-[#f59e0b] px-4 py-2 text-xs font-semibold text-[#0d0f12] hover:bg-[#fbbf24] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-sm font-medium text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
           >
-            <Check className="h-3.5 w-3.5" />
-            {saving ? 'Saving...' : 'Save Engine Settings'}
+            <Check className="h-4 w-4" />
+            {saving ? 'Saving...' : 'Save Settings'}
           </button>
         </div>
       </div>

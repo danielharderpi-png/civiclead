@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, FileJson, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Upload, X } from 'lucide-react';
 import { buildBatchPrompt } from '../shared/guardrails.ts';
 import type { LeadRecord, ProductProfile } from '../shared/types.ts';
 
@@ -20,6 +20,7 @@ export function ManualBatchModal({
 }: ManualBatchModalProps) {
   const [activePane, setActivePane] = useState<'prompt' | 'import'>('prompt');
   const [copied, setCopied] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [rawJson, setRawJson] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,13 +46,17 @@ export function ManualBatchModal({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Import failed');
+        throw new Error(data.error || 'Could not read that AI reply');
       }
       onImportSuccess(data.leads, data.importedCount);
       setRawJson('');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not parse JSON array');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not read that reply. Make sure you copied the full response from your AI chat.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -59,127 +64,168 @@ export function ManualBatchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="manual-batch-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col border border-[#323947] bg-[#13161b]">
-        <div className="flex items-center justify-between border-b border-[#232832] px-6 py-4">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
           <div>
-            <h2 id="manual-batch-title" className="text-base font-semibold text-[#e6e9ef]">
-              Manual Batch Extraction ($0.00 API Cost)
+            <h2 id="manual-batch-title" className="text-lg font-semibold text-slate-900">
+              Write Emails with ChatGPT or Claude
             </h2>
-            <p className="mt-0.5 text-xs text-[#9aa3b2]">
-              Copy the raw crawl prompt into any external AI chat window, then paste the returned JSON array below.
+            <p className="mt-1 text-sm text-slate-600">
+              Free and easy — no API keys needed.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="border border-[#232832] p-2 text-[#9aa3b2] transition-colors hover:border-[#323947] hover:text-[#e6e9ef]"
+            className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             aria-label="Close modal"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex items-center gap-2 border-b border-[#232832] bg-[#0d0f12] px-6 py-2.5">
-          <button
-            type="button"
-            onClick={() => setActivePane('prompt')}
-            className={`whitespace-nowrap px-3 py-1.5 text-xs font-medium transition-colors ${
-              activePane === 'prompt'
-                ? 'bg-[#171b21] text-[#f59e0b] border border-[#323947]'
-                : 'text-[#9aa3b2] hover:text-[#e6e9ef]'
-            }`}
-          >
-            1. Export Raw Crawl Prompt ({leads.length} targets)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActivePane('import')}
-            className={`whitespace-nowrap px-3 py-1.5 text-xs font-medium transition-colors ${
-              activePane === 'import'
-                ? 'bg-[#171b21] text-[#38bdf8] border border-[#323947]'
-                : 'text-[#9aa3b2] hover:text-[#e6e9ef]'
-            }`}
-          >
-            2. Import Enriched JSON
-          </button>
+        {/* Pill Stepper */}
+        <div className="border-b border-slate-100 bg-slate-50/70 px-6 py-3">
+          <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white p-1">
+            <button
+              type="button"
+              onClick={() => setActivePane('prompt')}
+              className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+                activePane === 'prompt'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              1. Copy Instructions
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivePane('import')}
+              className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+                activePane === 'import'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              2. Paste AI Reply
+            </button>
+          </div>
         </div>
 
+        {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
           {activePane === 'prompt' ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono text-xs text-[#9aa3b2]">
-                  {leads.length} crawled {leads.length === 1 ? 'target' : 'targets'} ·{' '}
-                  {promptText.length.toLocaleString()} chars · Zero API calls
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyPrompt}
-                    className="inline-flex items-center gap-2 bg-[#f59e0b] px-4 py-2 text-xs font-semibold text-[#0d0f12] transition-colors hover:bg-[#fbbf24] whitespace-nowrap"
-                  >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copied ? 'Copied Prompt' : 'Copy Raw Crawl Prompt'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActivePane('import')}
-                    className="inline-flex items-center gap-2 border border-[#323947] bg-[#171b21] px-4 py-2 text-xs font-medium text-[#e6e9ef] transition-colors hover:border-[#38bdf8] whitespace-nowrap"
-                  >
-                    Next: Paste JSON
-                  </button>
+            <div className="space-y-5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-5">
+                <div className="text-sm font-semibold text-slate-900">
+                  How it works ({leads.length} {leads.length === 1 ? 'business' : 'businesses'} ready)
                 </div>
+                <ol className="mt-3 space-y-2.5 text-sm text-slate-700">
+                  <li className="flex items-start gap-2.5">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">
+                      1
+                    </span>
+                    <span>Click <strong>Copy Instructions</strong> below.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">
+                      2
+                    </span>
+                    <span>Paste into ChatGPT, Claude, or Gemini and hit send.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">
+                      3
+                    </span>
+                    <span>Copy the reply it gives you and click <strong>Next: Paste AI Reply</strong>.</span>
+                  </li>
+                </ol>
               </div>
-              <textarea
-                readOnly
-                value={promptText}
-                rows={16}
-                className="w-full border border-[#232832] bg-[#0d0f12] p-4 font-mono text-xs leading-relaxed text-[#cbd5e1] focus:border-[#f59e0b] focus:outline-none"
-              />
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleCopyPrompt}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 whitespace-nowrap"
+                >
+                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                  {copied ? 'Copied Instructions!' : 'Copy Instructions'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePane('import')}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  Next: Paste AI Reply →
+                </button>
+              </div>
+
+              {/* Collapsible Prompt Preview */}
+              <div className="border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+                >
+                  {previewOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                  Preview prompt text
+                </button>
+                {previewOpen && (
+                  <textarea
+                    readOnly
+                    value={promptText}
+                    rows={12}
+                    className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs leading-relaxed text-slate-700 focus:outline-none"
+                  />
+                )}
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-[#9aa3b2]">
-                  Paste the JSON array output from your chat session (markdown code fences are stripped automatically).
-                </span>
-              </div>
+              <p className="text-sm text-slate-600">
+                Paste the full response from your AI chat here — we&apos;ll clean it up automatically.
+              </p>
 
               <textarea
                 value={rawJson}
                 onChange={(e) => setRawJson(e.target.value)}
-                rows={14}
-                placeholder='[{"domain": "companydomain.com", "companyName": "...", "subjectLine": "...", "plainTextBody": "..."}]'
-                className="w-full border border-[#232832] bg-[#0d0f12] p-4 font-mono text-xs leading-relaxed text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#38bdf8] focus:outline-none"
+                rows={12}
+                placeholder="Paste the AI chat reply here..."
+                className="w-full rounded-xl border border-slate-200 bg-white p-4 font-mono text-xs leading-relaxed text-slate-800 placeholder:font-sans placeholder:text-sm placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
               />
 
               {error && (
-                <div className="border border-red-500/40 bg-red-950/30 px-4 py-2.5 text-xs text-red-300">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                   {error}
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-3 pt-2">
+              <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="border border-[#232832] px-4 py-2 text-xs font-medium text-[#9aa3b2] hover:text-[#e6e9ef]"
+                  onClick={() => setActivePane('prompt')}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  Cancel
+                  ← Back
                 </button>
                 <button
                   type="button"
                   disabled={submitting || !rawJson.trim()}
                   onClick={handleImport}
-                  className="inline-flex items-center gap-2 bg-[#f59e0b] px-4 py-2 text-xs font-semibold text-[#0d0f12] transition-colors hover:bg-[#fbbf24] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
                 >
-                  <Upload className="h-3.5 w-3.5" />
-                  {submitting ? 'Validating & Importing...' : 'Import Enriched JSON to Queue'}
+                  <Upload className="h-4 w-4" />
+                  {submitting ? 'Creating Drafts...' : 'Create Email Drafts'}
                 </button>
               </div>
             </div>

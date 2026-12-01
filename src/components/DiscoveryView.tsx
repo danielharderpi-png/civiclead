@@ -12,20 +12,18 @@ import {
   FileUp,
   Globe,
   Loader2,
+  Mail,
   MapPin,
-  Pencil,
+  MoreHorizontal,
   Plus,
   RefreshCw,
-  Save,
   Search,
-  SlidersHorizontal,
+  Settings2,
   Sparkles,
   Trash2,
   X,
-  Zap,
 } from 'lucide-react';
 import {
-  BLANK_PRODUCT_PROFILE,
   BLANK_SEARCH_CONFIG,
   SEARCH_PROVIDERS,
   type DiscoveredBusiness,
@@ -61,6 +59,48 @@ function suggestBroaderTrade(trade: string): string | undefined {
   return undefined;
 }
 
+const FRIENDLY_SEARCH_LABELS: Record<SearchApiProvider, string> = {
+  builtin_zero_key: 'Built-in Free Search (Default)',
+  serper: 'Serper (Google Search API)',
+  brave: 'Brave Search API',
+  tavily: 'Tavily Search API',
+  custom: 'Custom Search URL',
+};
+
+function getFriendlyStatusBadge(status: LeadRecord['status']): {
+  label: string;
+  classes: string;
+} {
+  switch (status) {
+    case 'pending_review':
+      return {
+        label: 'Draft ready',
+        classes: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+      };
+    case 'approved':
+      return {
+        label: 'Saved draft',
+        classes: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      };
+    case 'sent':
+      return {
+        label: 'Sent',
+        classes: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      };
+    case 'rejected':
+      return {
+        label: 'Skipped',
+        classes: 'border-slate-200 bg-slate-100 text-slate-600',
+      };
+    case 'crawled':
+    default:
+      return {
+        label: 'Ready to write',
+        classes: 'border-slate-200 bg-slate-100 text-slate-700',
+      };
+  }
+}
+
 interface DiscoveryViewProps {
   leads: LeadRecord[];
   profile: ProductProfile;
@@ -71,6 +111,7 @@ interface DiscoveryViewProps {
   onOpenManualBatch: (selectedLeads: LeadRecord[]) => void;
   onOpenEngineSetup: (mode?: ExtractionMode) => void;
   onGoToReview: () => void;
+  onGoToBusinessProfile?: () => void;
 }
 
 export function DiscoveryView({
@@ -83,8 +124,9 @@ export function DiscoveryView({
   onOpenManualBatch,
   onOpenEngineSetup,
   onGoToReview,
+  onGoToBusinessProfile,
 }: DiscoveryViewProps) {
-  // 00. Local Business Auto-Discovery state
+  // Search state
   const quickTrades = profile.targetTrades;
   const initialTradeAppliedRef = useRef(false);
   const [searchTrade, setSearchTrade] = useState(profile.targetTrades[0] || '');
@@ -112,13 +154,6 @@ export function DiscoveryView({
   const [discovering, setDiscovering] = useState(false);
   const [discoveredList, setDiscoveredList] = useState<DiscoveredBusiness[]>([]);
   const [selectedDiscoveredIds, setSelectedDiscoveredIds] = useState<string[]>([]);
-  const [discoverMeta, setDiscoverMeta] = useState<{
-    providerUsed?: SearchApiProvider;
-    sources: { yellowpages: number; duckduckgo: number; searchApi?: number };
-    rateLimited: boolean;
-    fallbackNote?: string;
-    queryUsed?: string;
-  } | null>(null);
   const [discoverNotice, setDiscoverNotice] = useState<{
     kind: 'rate_limited' | 'no_results' | 'api_error';
     message: string;
@@ -133,8 +168,9 @@ export function DiscoveryView({
   const [savingSearchConfig, setSavingSearchConfig] = useState(false);
   const [copiedSearchPrompt, setCopiedSearchPrompt] = useState(false);
   const [copiedDomains, setCopiedDomains] = useState(false);
+  const [resultsMoreOpen, setResultsMoreOpen] = useState(false);
 
-  // 01 & 02 state
+  // Manual ingestion & leads state
   const isProfileIncomplete = !profile.businessName.trim() || !profile.senderName.trim();
   const [manualIngestionOpen, setManualIngestionOpen] = useState(false);
   const [bulkInput, setBulkInput] = useState('');
@@ -145,9 +181,11 @@ export function DiscoveryView({
   const [justEnrichedCount, setJustEnrichedCount] = useState<number | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
-  const [offeringEditorOpen, setOfferingEditorOpen] = useState(() => isProfileIncomplete);
+
+  // Quick-setup card state (shown only when profile is incomplete)
   const [draftProfile, setDraftProfile] = useState<ProductProfile>(profile);
   const [tradesInput, setTradesInput] = useState(profile.targetTrades.join(', '));
+  const [quickSetupExtrasOpen, setQuickSetupExtrasOpen] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileGuardError, setProfileGuardError] = useState<string | null>(null);
   const [missingFields, setMissingFields] = useState<{
@@ -159,27 +197,29 @@ export function DiscoveryView({
     senderName: false,
     promoBenefit: false,
   });
+
+  // Feedback & row expansion state
   const [feedback, setFeedback] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   const [expandedLeadId, setExpandedLeadId] = useState<string | null>(null);
+  const [techDetailsOpenByLeadId, setTechDetailsOpenByLeadId] = useState<Record<string, boolean>>({});
   const [editCompanyName, setEditCompanyName] = useState('');
   const [editContactName, setEditContactName] = useState('');
   const [editTradeSpecialty, setEditTradeSpecialty] = useState('');
   const [customEmailInput, setCustomEmailInput] = useState('');
   const [savingLeadId, setSavingLeadId] = useState<string | null>(null);
   const [recrawlingId, setRecrawlingId] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const directoryRef = useRef<HTMLElement | null>(null);
-  const section02Ref = useRef<HTMLElement | null>(null);
+  const quickSetupRef = useRef<HTMLElement | null>(null);
   const businessNameInputRef = useRef<HTMLInputElement | null>(null);
   const senderNameInputRef = useRef<HTMLInputElement | null>(null);
   const promoBenefitInputRef = useRef<HTMLInputElement | null>(null);
+  const resultsMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setDraftProfile(profile);
     setTradesInput(profile.targetTrades.join(', '));
-    if (!profile.businessName.trim() || !profile.senderName.trim()) {
-      setOfferingEditorOpen(true);
-    }
   }, [profile]);
 
   useEffect(() => {
@@ -197,6 +237,17 @@ export function DiscoveryView({
     }
   }, [profile.targetTrades, searchTrade]);
 
+  useEffect(() => {
+    if (!resultsMoreOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (resultsMoreRef.current && !resultsMoreRef.current.contains(e.target as Node)) {
+        setResultsMoreOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [resultsMoreOpen]);
+
   const existingLeadDomains = useMemo(
     () => new Set(leads.map((l) => l.domain.toLowerCase())),
     [leads]
@@ -211,26 +262,6 @@ export function DiscoveryView({
   );
   const newDiscoveredCount = newDiscoveredIds.length;
   const alreadyInTargetsCount = discoveredList.length - newDiscoveredCount;
-
-  const discoverSourceBreakdown = useMemo(() => {
-    if (!discoverMeta) return '';
-    if (discoverMeta.providerUsed && discoverMeta.providerUsed !== 'builtin_zero_key') {
-      const label =
-        SEARCH_PROVIDERS.find((p) => p.id === discoverMeta.providerUsed)?.label ||
-        discoverMeta.providerUsed;
-      return ` (${label}: ${discoverMeta.sources.searchApi ?? discoveredList.length})`;
-    }
-    const parts: string[] = [];
-    if (discoverMeta.sources.duckduckgo > 0) {
-      parts.push(`DuckDuckGo: ${discoverMeta.sources.duckduckgo}`);
-    }
-    if (discoverMeta.sources.yellowpages > 0) {
-      parts.push(`YellowPages: ${discoverMeta.sources.yellowpages}`);
-    }
-    return parts.length > 0 ? ` (${parts.join(' · ')})` : '';
-  }, [discoverMeta, discoveredList.length]);
-
-  const crawledOrAll = useMemo(() => leads, [leads]);
 
   const { duplicateAliasByLeadId, duplicateAliasIds } = useMemo(() => {
     const scoreLead = (l: LeadRecord): number => {
@@ -333,11 +364,6 @@ export function DiscoveryView({
       Boolean(settings.searchConfig.customEndpoint.trim())) ||
       (settings.searchConfig.provider !== 'custom' && Boolean(settings.searchConfig.apiKey.trim())));
 
-  const activeSearchProviderLabel = isExternalSearchActive
-    ? SEARCH_PROVIDERS.find((p) => p.id === settings.searchConfig.provider)?.label ||
-      settings.searchConfig.provider
-    : 'Zero-Key Built-in Scraper ($0.00)';
-
   const hasUnsavedSearchDraft =
     searchConfigDraft.provider !== settings.searchConfig.provider ||
     searchConfigDraft.apiKey !== settings.searchConfig.apiKey ||
@@ -383,11 +409,10 @@ export function DiscoveryView({
     setFeedback(null);
     try {
       await onUpdateSettings({ searchConfig: nextConfig });
-      const label =
-        SEARCH_PROVIDERS.find((p) => p.id === nextConfig.provider)?.label || nextConfig.provider;
+      const label = FRIENDLY_SEARCH_LABELS[nextConfig.provider] || nextConfig.provider;
       setFeedback({
         type: 'info',
-        text: `Search discovery provider saved: ${label}.`,
+        text: `Search settings saved (${label}).`,
       });
     } catch (err) {
       setFeedback({
@@ -412,7 +437,7 @@ export function DiscoveryView({
     if (!effectiveTrade || !effectiveLocation) {
       setFeedback({
         type: 'error',
-        text: 'Enter both a Target Trade / Keyword and a Target City / Region.',
+        text: 'Enter both a type of business and a city or area to search.',
       });
       return;
     }
@@ -451,7 +476,7 @@ export function DiscoveryView({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Auto-discovery failed');
+      if (!res.ok) throw new Error(data.error || 'Search failed');
 
       const results = Array.isArray(data.results) ? (data.results as DiscoveredBusiness[]) : [];
       setDiscoveredList(results);
@@ -460,49 +485,36 @@ export function DiscoveryView({
         .map((r) => r.id);
       setSelectedDiscoveredIds(newIds);
 
-      const providerUsed = (data.providerUsed as SearchApiProvider) || 'builtin_zero_key';
-      setDiscoverMeta({
-        providerUsed,
-        sources: data.sources || { yellowpages: 0, duckduckgo: 0, searchApi: 0 },
-        rateLimited: Boolean(data.rateLimited),
-        fallbackNote: typeof data.fallbackNote === 'string' ? data.fallbackNote : undefined,
-        queryUsed: typeof data.queryUsed === 'string' ? data.queryUsed : undefined,
-      });
-
       if (results.length === 0) {
         const broaderTrade = suggestBroaderTrade(effectiveTrade);
         if (data.rateLimited) {
           setDiscoverNotice({
             kind: 'rate_limited',
             message:
-              'Public search engines temporarily throttled automated requests from this IP. Retry in a moment, use the copyable Search Prompt, or configure an optional Search API.',
+              'Search is temporarily busy. Try again in a moment, broaden your search, or use an AI search prompt.',
             broaderTrade,
           });
         } else {
           setDiscoverNotice({
             kind: 'no_results',
-            message: `No direct company websites matched "${effectiveTrade}" in "${effectiveLocation}" (social profiles and directory sites like Yelp or YellowPages are filtered out).`,
+            message: `No direct company websites matched "${effectiveTrade}" in "${effectiveLocation}". Try a slightly broader business type or use an AI search prompt.`,
             broaderTrade,
           });
         }
       } else {
-        const usedLabel =
-          providerUsed === 'builtin_zero_key'
-            ? '$0.00 Built-in Scraper'
-            : `${SEARCH_PROVIDERS.find((p) => p.id === providerUsed)?.label || providerUsed}`;
         const alreadyCount = results.length - newIds.length;
         setFeedback({
           type: 'info',
           text:
             alreadyCount > 0
-              ? `Discovered ${results.length} official company domains for "${effectiveTrade}" in ${effectiveLocation} (${usedLabel}) · ${newIds.length} new, ${alreadyCount} already in Targets.`
-              : `Discovered ${results.length} official company domains for "${effectiveTrade}" in ${effectiveLocation} (${usedLabel}). Select domains and click "Send Selected to Crawler & Run".`,
+              ? `Found ${results.length} businesses for "${effectiveTrade}" in ${effectiveLocation} (${newIds.length} new, ${alreadyCount} already in your list).`
+              : `Found ${results.length} businesses for "${effectiveTrade}" in ${effectiveLocation}. Click "Add Selected & Find Emails" to continue.`,
         });
       }
     } catch (err) {
       setDiscoverNotice({
         kind: 'api_error',
-        message: err instanceof Error ? err.message : 'Discovery search failed',
+        message: err instanceof Error ? err.message : 'Search failed',
       });
     } finally {
       setDiscovering(false);
@@ -512,7 +524,7 @@ export function DiscoveryView({
   const handleSendDiscoveredToCrawler = async () => {
     const selected = discoveredList.filter((d) => selectedDiscoveredIds.includes(d.id));
     if (selected.length === 0) {
-      setFeedback({ type: 'error', text: 'Select at least one discovered domain to crawl.' });
+      setFeedback({ type: 'error', text: 'Select at least one business to add.' });
       return;
     }
     await runCrawlTargets(
@@ -545,6 +557,7 @@ export function DiscoveryView({
     link.click();
     link.remove();
     URL.revokeObjectURL(objectUrl);
+    setResultsMoreOpen(false);
   };
 
   const handleCopyDiscoveredDomains = async () => {
@@ -565,12 +578,13 @@ export function DiscoveryView({
     const toRemove = new Set(selectedDiscoveredIds);
     setDiscoveredList((prev) => prev.filter((item) => !toRemove.has(item.id)));
     setSelectedDiscoveredIds([]);
+    setResultsMoreOpen(false);
   };
 
   const handleClearDiscovered = () => {
     setDiscoveredList([]);
     setSelectedDiscoveredIds([]);
-    setDiscoverMeta(null);
+    setResultsMoreOpen(false);
   };
 
   const runCrawlTargets = async (targets: Array<{ url: string; companyName?: string }>) => {
@@ -584,7 +598,7 @@ export function DiscoveryView({
         body: JSON.stringify({ targets }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Crawl failed');
+      if (!res.ok) throw new Error(data.error || 'Could not check those websites');
       onLeadsUpdated(data.leads);
       const errCount = Array.isArray(data.errors) ? data.errors.length : 0;
       const crawledCount = Array.isArray(data.crawled) ? data.crawled.length : 0;
@@ -592,8 +606,8 @@ export function DiscoveryView({
         type: errCount > 0 && crawledCount === 0 ? 'error' : 'info',
         text:
           errCount > 0
-            ? `Crawled ${crawledCount} domain(s). ${errCount} error(s) (${data.errors[0]?.url}: ${data.errors[0]?.error})`
-            : `Crawled ${crawledCount} domain(s) with live HTTP + DNS MX verification.`,
+            ? `Added ${crawledCount} business(es). ${errCount} could not be reached (${data.errors[0]?.url}).`
+            : `Added ${crawledCount} business(es) and checked for contact emails.`,
       });
       setBulkInput('');
       setSingleUrl('');
@@ -605,7 +619,7 @@ export function DiscoveryView({
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Crawl error',
+        text: err instanceof Error ? err.message : 'Could not add websites',
       });
     } finally {
       setCrawling(false);
@@ -624,7 +638,7 @@ export function DiscoveryView({
       .map((t) => t.trim().replace(/^["']|["']$/g, ''))
       .filter((t) => t.includes('.') && !t.toLowerCase().includes('domain'));
     if (tokens.length === 0) {
-      setFeedback({ type: 'error', text: 'No valid domain columns found in CSV.' });
+      setFeedback({ type: 'error', text: 'No valid website addresses were found in that file.' });
       return;
     }
     await runCrawl(tokens.slice(0, 25));
@@ -637,20 +651,22 @@ export function DiscoveryView({
       Boolean(draftProfile.promoCode.trim()) && !draftProfile.promoBenefit.trim();
 
     if (missingBusiness || missingSender || missingPromoBenefit) {
-      setOfferingEditorOpen(true);
       setMissingFields({
         businessName: missingBusiness,
         senderName: missingSender,
         promoBenefit: missingPromoBenefit,
       });
+      if (missingPromoBenefit) {
+        setQuickSetupExtrasOpen(true);
+      }
       const msg =
         missingBusiness || missingSender
-          ? 'Please enter your Business Name and Sender Name first.'
-          : 'Please enter the Exact Meaning of your Promo Code (Promo Benefit) so AI never guesses its terms.';
+          ? 'Please enter your Business Name and Your Name first so we can personalize your emails.'
+          : 'Please explain what your Promo Code gives so emails describe it accurately.';
       setProfileGuardError(msg);
       setFeedback({ type: 'error', text: msg });
       setTimeout(() => {
-        section02Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        quickSetupRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         if (missingBusiness) {
           businessNameInputRef.current?.focus();
         } else if (missingSender) {
@@ -675,13 +691,9 @@ export function DiscoveryView({
       draftProfile.businessName !== profile.businessName ||
       draftProfile.websiteUrl !== profile.websiteUrl ||
       draftProfile.senderName !== profile.senderName ||
-      draftProfile.senderContext !== profile.senderContext ||
       draftProfile.valueProp !== profile.valueProp ||
-      draftProfile.standardOffer !== profile.standardOffer ||
       draftProfile.promoCode !== profile.promoCode ||
       draftProfile.promoBenefit !== profile.promoBenefit ||
-      draftProfile.valueSnippet !== profile.valueSnippet ||
-      draftProfile.callToAction !== profile.callToAction ||
       parsedTrades.join(',') !== profile.targetTrades.join(',');
 
     if (needsSync) {
@@ -698,7 +710,7 @@ export function DiscoveryView({
 
   const handleOpenManualBatchClick = async () => {
     if (effectiveSelectedLeads.length === 0) {
-      setFeedback({ type: 'error', text: 'Load or crawl at least one target domain first.' });
+      setFeedback({ type: 'error', text: 'Add or select at least one business first.' });
       return;
     }
     const ok = await ensureProfileConfiguredForOutreach();
@@ -708,7 +720,7 @@ export function DiscoveryView({
 
   const handleEnrich = async () => {
     if (effectiveSelectedLeads.length === 0) {
-      setFeedback({ type: 'error', text: 'Load or crawl at least one target domain first.' });
+      setFeedback({ type: 'error', text: 'Add or select at least one business first.' });
       return;
     }
     const ok = await ensureProfileConfiguredForOutreach();
@@ -723,7 +735,7 @@ export function DiscoveryView({
     if (!activeConfig.baseUrl.trim() || !activeConfig.modelId.trim()) {
       setFeedback({
         type: 'error',
-        text: `Configure your ${settings.extractionMode === 'local_llm' ? 'Local LLM' : 'External API'} Base URL and Model ID first.`,
+        text: 'Finish connecting your AI account in AI Settings first (or switch to free Copy & Paste).',
       });
       onOpenEngineSetup(settings.extractionMode);
       return;
@@ -742,18 +754,18 @@ export function DiscoveryView({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Enrichment failed');
+      if (!res.ok) throw new Error(data.error || 'Could not generate emails');
       onLeadsUpdated(data.leads);
       const count = data.enriched?.length || 0;
       setJustEnrichedCount(count);
       setFeedback({
         type: 'info',
-        text: `Generated ${count} personalized outreach email(s) via ${activeConfig.modelId}. Ready in Review Queue.`,
+        text: `${count} personalized email draft${count === 1 ? ' is' : 's are'} ready in Email Drafts.`,
       });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Enrichment failed',
+        text: err instanceof Error ? err.message : 'Could not generate emails',
       });
     } finally {
       setEnriching(false);
@@ -796,13 +808,13 @@ export function DiscoveryView({
         body: JSON.stringify(patch),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to update target');
+      if (!res.ok) throw new Error(data.error || 'Failed to update business');
       onLeadsUpdated(data.leads);
       setFeedback({ type: 'info', text: successMsg });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to update target',
+        text: err instanceof Error ? err.message : 'Failed to update business',
       });
     } finally {
       setSavingLeadId(null);
@@ -821,7 +833,7 @@ export function DiscoveryView({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Re-crawl failed');
+      if (!res.ok) throw new Error(data.error || 'Could not refresh website');
       onLeadsUpdated(data.leads);
       const updated = (data.leads as LeadRecord[]).find((l) => l.domain === lead.domain);
       if (updated && expandedLeadId === lead.id) {
@@ -831,12 +843,12 @@ export function DiscoveryView({
       }
       setFeedback({
         type: 'info',
-        text: `Re-crawled ${lead.domain} (${updated?.crawlMode === 'blocked' ? 'HTTP Blocked (MX Checked)' : `${updated?.pagesCrawled.length || 0} pages, ${updated?.discoveredEmails.length || 0} email candidates`}).`,
+        text: `Refreshed ${lead.domain}${updated?.discoveredEmails.length ? ` · ${updated.discoveredEmails.length} email(s) found` : ''}.`,
       });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Re-crawl failed',
+        text: err instanceof Error ? err.message : 'Could not refresh website',
       });
     } finally {
       setRecrawlingId(null);
@@ -854,7 +866,7 @@ export function DiscoveryView({
         body: JSON.stringify({ ids: selectedIds }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Batch delete failed');
+      if (!res.ok) throw new Error(data.error || 'Could not remove selected businesses');
       onLeadsUpdated(data.leads);
       if (expandedLeadId && selectedIds.includes(expandedLeadId)) {
         setExpandedLeadId(null);
@@ -862,12 +874,12 @@ export function DiscoveryView({
       setSelectedIds([]);
       setFeedback({
         type: 'info',
-        text: `Deleted ${data.deletedCount ?? selectedIds.length} selected target(s) from SQLite.`,
+        text: `Removed ${data.deletedCount ?? selectedIds.length} business(es) from your list.`,
       });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Batch delete failed',
+        text: err instanceof Error ? err.message : 'Could not remove selected businesses',
       });
     } finally {
       setBulkDeleting(false);
@@ -891,19 +903,19 @@ export function DiscoveryView({
           body: JSON.stringify({ urls: chunk }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Batch re-crawl failed');
+        if (!res.ok) throw new Error(data.error || 'Could not refresh selected websites');
         latestLeads = data.leads;
         totalCrawled += Array.isArray(data.crawled) ? data.crawled.length : chunk.length;
       }
       onLeadsUpdated(latestLeads);
       setFeedback({
         type: 'info',
-        text: `Re-crawled ${totalCrawled} selected domain(s) with live HTTP + MX checks.`,
+        text: `Refreshed website info for ${totalCrawled} business(es).`,
       });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Batch re-crawl failed',
+        text: err instanceof Error ? err.message : 'Could not refresh selected websites',
       });
     } finally {
       setCrawling(false);
@@ -920,19 +932,19 @@ export function DiscoveryView({
         body: JSON.stringify({ all: true }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to clear table');
+      if (!res.ok) throw new Error(data.error || 'Could not clear list');
       onLeadsUpdated(data.leads);
       setSelectedIds([]);
       setExpandedLeadId(null);
       setConfirmClearAll(false);
       setFeedback({
         type: 'info',
-        text: `Cleared all ${data.deletedCount ?? 0} lead(s) from SQLite. Ready for a fresh batch.`,
+        text: `Removed all ${data.deletedCount ?? 0} business(es). Your list is empty and ready.`,
       });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to clear table',
+        text: err instanceof Error ? err.message : 'Could not clear list',
       });
     } finally {
       setBulkDeleting(false);
@@ -950,7 +962,7 @@ export function DiscoveryView({
         body: JSON.stringify({ ids: duplicateAliasIds }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Deduplication failed');
+      if (!res.ok) throw new Error(data.error || 'Could not remove duplicate emails');
       onLeadsUpdated(data.leads);
       if (expandedLeadId && duplicateAliasIds.includes(expandedLeadId)) {
         setExpandedLeadId(null);
@@ -958,28 +970,20 @@ export function DiscoveryView({
       setSelectedIds((prev) => prev.filter((id) => !duplicateAliasIds.includes(id)));
       setFeedback({
         type: 'info',
-        text: `Removed ${data.deletedCount ?? duplicateAliasIds.length} Duplicate Inbox Alias row(s) so each email is contacted once.`,
+        text: `Removed ${data.deletedCount ?? duplicateAliasIds.length} duplicate entry so each email is contacted once.`,
       });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Deduplication failed',
+        text: err instanceof Error ? err.message : 'Could not remove duplicate emails',
       });
     } finally {
       setBulkDeleting(false);
     }
   };
 
-  const handleOpenOfferingEditor = () => {
-    setDraftProfile(profile);
-    setTradesInput(profile.targetTrades.join(', '));
-    setMissingFields({ businessName: false, senderName: false, promoBenefit: false });
-    setProfileGuardError(null);
-    setOfferingEditorOpen((prev) => !prev);
-  };
-
-  const handleSaveInlineOffering = async (e?: React.FormEvent) => {
-    e?.preventDefault();
+  const handleSaveQuickSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
     const missingBusiness = !draftProfile.businessName.trim();
     const missingSender = !draftProfile.senderName.trim();
     const missingPromoBenefit =
@@ -991,10 +995,13 @@ export function DiscoveryView({
         senderName: missingSender,
         promoBenefit: missingPromoBenefit,
       });
+      if (missingPromoBenefit) {
+        setQuickSetupExtrasOpen(true);
+      }
       setProfileGuardError(
         missingBusiness || missingSender
-          ? 'Please enter your Business Name and Sender Name first.'
-          : 'Please enter the Exact Meaning of your Promo Code (Promo Benefit) so AI never guesses its terms.'
+          ? 'Please enter both your Business Name and Your Name.'
+          : 'Please describe what your Promo Code gives.'
       );
       if (missingBusiness) {
         businessNameInputRef.current?.focus();
@@ -1024,181 +1031,563 @@ export function DiscoveryView({
       if (parsedTrades.length > 0 && !searchTrade.trim()) {
         setSearchTrade(parsedTrades[0]);
       }
-      setOfferingEditorOpen(false);
       setFeedback({
         type: 'info',
-        text: `Active offering updated to "${nextProfile.businessName}". Trade chips & AI prompts are synced.`,
+        text: `Saved! Your emails will be personalized for ${nextProfile.businessName}.`,
       });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to save offering profile',
+        text: err instanceof Error ? err.message : 'Could not save your business details',
       });
     } finally {
       setSavingProfile(false);
     }
   };
 
-  const handleResetBlankOffering = async () => {
-    setSavingProfile(true);
-    setFeedback(null);
-    setProfileGuardError(null);
-    setMissingFields({ businessName: false, senderName: false, promoBenefit: false });
-    try {
-      setDraftProfile(BLANK_PRODUCT_PROFILE);
-      setTradesInput('');
-      await onSaveProfile(BLANK_PRODUCT_PROFILE);
-      setOfferingEditorOpen(true);
-      setFeedback({
-        type: 'info',
-        text: 'Cleared offering to a blank business profile. Enter your Business Name and Sender Name below.',
-      });
-    } finally {
-      setSavingProfile(false);
-    }
-  };
+  const enrichedDraftCount = leads.filter(
+    (l) => l.status === 'pending_review' || l.status === 'approved'
+  ).length;
+  const targetCount = effectiveSelectedLeads.length;
+  const isManualMode = settings.extractionMode === 'manual_batch';
 
-  const extractionModeLabels: Array<{
-    id: ExtractionMode;
-    label: string;
-    cost: string;
-    detail: string;
-    needsConfig: boolean;
-  }> = [
-    {
-      id: 'manual_batch',
-      label: 'Manual Batch',
-      cost: '$0.00',
-      detail: 'Copy raw prompt · paste JSON',
-      needsConfig: false,
-    },
-    {
-      id: 'local_llm',
-      label: 'Local LLM',
-      cost: '$0.00',
-      detail: settings.localConfig.modelId.trim() || 'Click to configure model',
-      needsConfig: !settings.localConfig.baseUrl.trim() || !settings.localConfig.modelId.trim(),
-    },
-    {
-      id: 'external_api',
-      label: 'External API (BYO Key)',
-      cost: 'BYO Key',
-      detail: settings.externalConfig.modelId.trim() || 'Click to configure model',
-      needsConfig: !settings.externalConfig.baseUrl.trim() || !settings.externalConfig.modelId.trim(),
-    },
-  ];
+  const activeModeLabel =
+    settings.extractionMode === 'manual_batch'
+      ? 'Copy & Paste (Free)'
+      : settings.extractionMode === 'local_llm'
+        ? settings.localConfig.modelId.trim() || 'Local AI'
+        : settings.externalConfig.modelId.trim() || 'Connected AI';
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+    <div className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+      {/* Global Feedback Banner */}
       {feedback && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 border px-4 py-3 text-xs ${
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
             feedback.type === 'error'
-              ? 'border-red-500/40 bg-red-950/25 text-red-300'
-              : 'border-[#38bdf8]/40 bg-[#0d1822] text-[#bae6fd]'
+              ? 'border-rose-200 bg-rose-50 text-rose-800'
+              : 'border-indigo-200 bg-indigo-50/80 text-indigo-900'
           }`}
         >
           <div className="flex items-center gap-2.5">
             {feedback.type === 'error' ? (
-              <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
             ) : (
-              <Check className="h-4 w-4 shrink-0 text-[#38bdf8]" />
+              <Check className="h-4 w-4 shrink-0 text-indigo-600" />
             )}
             <span>{feedback.text}</span>
           </div>
-          {leads.length > 0 && (
+          <div className="flex items-center gap-3">
+            {leads.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  directoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+                className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
+              >
+                Jump to your {leads.length} lead{leads.length === 1 ? '' : 's'}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() =>
-                directoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-              }
-              className="font-mono text-[11px] text-[#f59e0b] underline-offset-4 hover:underline"
+              onClick={() => setFeedback(null)}
+              aria-label="Dismiss message"
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/60 hover:text-slate-600"
             >
-              Jump to {leads.length} discovered target(s)
+              <X className="h-4 w-4" />
             </button>
-          )}
+          </div>
         </div>
       )}
 
-      {/* Local Business Search */}
-      <section className="border border-[#232832] bg-[#13161b] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232832] pb-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-[#e6e9ef]">Local Business Search</h2>
-              <span
-                className={`inline-flex items-center gap-1 border px-2 py-0.5 font-mono text-[11px] ${
-                  isExternalSearchActive
-                    ? 'border-[#f59e0b]/50 bg-[#1a150b] text-[#f59e0b]'
-                    : 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                }`}
-              >
-                {isExternalSearchActive
-                  ? `${activeSearchProviderLabel} · Search API`
-                  : 'Built-in Scraper · $0.00 (Default)'}
-              </span>
+      {/* Gentle Quick-Setup Card (only when profile is incomplete) */}
+      {isProfileIncomplete && (
+        <section
+          ref={quickSetupRef}
+          className="rounded-2xl border border-indigo-200/80 bg-indigo-50/60 p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
+        >
+          <form onSubmit={handleSaveQuickSetup} className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Welcome! Tell us about your business
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  We use this to personalize your emails. You can edit more details anytime in{' '}
+                  {onGoToBusinessProfile ? (
+                    <button
+                      type="button"
+                      onClick={onGoToBusinessProfile}
+                      className="font-medium text-indigo-600 hover:underline"
+                    >
+                      My Business
+                    </button>
+                  ) : (
+                    'My Business'
+                  )}
+                  .
+                </p>
+              </div>
             </div>
-            <p className="mt-1 text-xs text-[#9aa3b2]">
-              {isExternalSearchActive
-                ? `Using ${activeSearchProviderLabel} to pull company domains.`
-                : 'Ready out of the box — queries public search listings and filters out directory/social domains.'}
+
+            {profileGuardError && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                <span>{profileGuardError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="quick-business-name"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  Your Business Name <span className="text-indigo-600">*</span>
+                </label>
+                <input
+                  id="quick-business-name"
+                  ref={businessNameInputRef}
+                  type="text"
+                  value={draftProfile.businessName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDraftProfile({ ...draftProfile, businessName: val });
+                    if (val.trim()) {
+                      setMissingFields((prev) => ({ ...prev, businessName: false }));
+                      if (draftProfile.senderName.trim()) setProfileGuardError(null);
+                    }
+                  }}
+                  placeholder="e.g., Acme Supply Co."
+                  className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                    missingFields.businessName
+                      ? 'border-rose-400 ring-2 ring-rose-500/20'
+                      : 'border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15'
+                  }`}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="quick-sender-name"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  Your Name (for sign-off) <span className="text-indigo-600">*</span>
+                </label>
+                <input
+                  id="quick-sender-name"
+                  ref={senderNameInputRef}
+                  type="text"
+                  value={draftProfile.senderName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDraftProfile({ ...draftProfile, senderName: val });
+                    if (val.trim()) {
+                      setMissingFields((prev) => ({ ...prev, senderName: false }));
+                      if (draftProfile.businessName.trim()) setProfileGuardError(null);
+                    }
+                  }}
+                  placeholder="e.g., Jordan Taylor, Founder"
+                  className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                    missingFields.senderName
+                      ? 'border-rose-400 ring-2 ring-rose-500/20'
+                      : 'border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15'
+                  }`}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="quick-value-prop"
+                className="block text-sm font-medium text-slate-700"
+              >
+                What do you offer? (1–2 sentences)
+              </label>
+              <textarea
+                id="quick-value-prop"
+                rows={2}
+                value={draftProfile.valueProp}
+                onChange={(e) => setDraftProfile({ ...draftProfile, valueProp: e.target.value })}
+                placeholder="e.g., We help local contractors book more jobs without chasing leads manually."
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+              />
+            </div>
+
+            {quickSetupExtrasOpen && (
+              <div className="space-y-4 rounded-xl border border-indigo-200/70 bg-white/80 p-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600">
+                      Website (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={draftProfile.websiteUrl}
+                      onChange={(e) =>
+                        setDraftProfile({ ...draftProfile, websiteUrl: e.target.value })
+                      }
+                      placeholder="https://yourbusiness.com"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600">
+                      Customer types you target (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={tradesInput}
+                      onChange={(e) => setTradesInput(e.target.value)}
+                      placeholder="e.g., Plumbers, Roofers, HVAC"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600">
+                      Promo code (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={draftProfile.promoCode}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftProfile({ ...draftProfile, promoCode: val });
+                        if (!val.trim()) {
+                          setMissingFields((prev) => ({ ...prev, promoBenefit: false }));
+                        }
+                      }}
+                      placeholder="Optional"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600">
+                      What does the promo code give?{' '}
+                      {draftProfile.promoCode.trim() ? (
+                        <span className="text-indigo-600">*</span>
+                      ) : (
+                        '(optional)'
+                      )}
+                    </label>
+                    <input
+                      ref={promoBenefitInputRef}
+                      type="text"
+                      value={draftProfile.promoBenefit}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftProfile({ ...draftProfile, promoBenefit: val });
+                        if (val.trim()) {
+                          setMissingFields((prev) => ({ ...prev, promoBenefit: false }));
+                          if (draftProfile.businessName.trim() && draftProfile.senderName.trim()) {
+                            setProfileGuardError(null);
+                          }
+                        }
+                      }}
+                      placeholder="e.g., 20% off your first order"
+                      className={`mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                        missingFields.promoBenefit
+                          ? 'border-rose-400 ring-2 ring-rose-500/20'
+                          : 'border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15'
+                      }`}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setQuickSetupExtrasOpen((v) => !v)}
+                className="text-xs font-medium text-indigo-700 hover:text-indigo-900 hover:underline"
+              >
+                {quickSetupExtrasOpen
+                  ? 'Hide extra fields'
+                  : 'Add website, target industries, or promo code'}
+              </button>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" />
+                {savingProfile ? 'Saving...' : 'Save & Continue'}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {/* Card 1: Find Local Businesses */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold text-slate-900">Find local businesses</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Enter a type of business and a location to find companies and their contact emails.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => (enhanceSearchOpen ? closeSearchDrawer() : setEnhanceSearchOpen(true))}
-              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                enhanceSearchOpen || isExternalSearchActive
-                  ? 'border-[#f59e0b]/70 bg-[#171b21] text-[#f59e0b]'
-                  : 'border-[#323947] bg-[#171b21] text-[#e6e9ef] hover:border-[#f59e0b]'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              Search Source
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSearchPromptFallback((v) => !v)}
-              className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-1.5 text-xs font-medium text-[#38bdf8] hover:border-[#38bdf8] whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Search Prompt
-            </button>
-          </div>
+          {isExternalSearchActive && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
+              {FRIENDLY_SEARCH_LABELS[settings.searchConfig.provider]}
+            </span>
+          )}
         </div>
 
-        {/* Collapsible Search API Enhancement Drawer */}
+        <form onSubmit={handleDiscoverBusinesses} className="mt-5 space-y-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+            <div className="md:col-span-5">
+              <label htmlFor="search-trade" className="block text-xs font-medium text-slate-600">
+                Type of business
+              </label>
+              <div className="relative mt-1.5">
+                <Search className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-slate-400" />
+                <input
+                  id="search-trade"
+                  type="text"
+                  value={searchTrade}
+                  onChange={(e) => setSearchTrade(e.target.value)}
+                  placeholder="e.g., Plumbers, Roofers, Dentists"
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="md:col-span-4">
+              <label htmlFor="search-location" className="block text-xs font-medium text-slate-600">
+                City or area
+              </label>
+              <div className="relative mt-1.5">
+                <MapPin className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-slate-400" />
+                <input
+                  id="search-location"
+                  type="text"
+                  value={searchLocation}
+                  onChange={(e) => setSearchLocation(e.target.value)}
+                  placeholder="e.g., Austin, TX"
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                />
+              </div>
+              {recentLocations.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {recentLocations.map((loc) => (
+                    <span
+                      key={loc}
+                      className={`inline-flex items-center rounded-full border text-xs transition-colors ${
+                        searchLocation.trim().toLowerCase() === loc.toLowerCase()
+                          ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSearchLocation(loc)}
+                        className="py-1 pr-2 pl-3 font-medium hover:text-slate-900 whitespace-nowrap"
+                      >
+                        {loc}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeRecentLocation(loc)}
+                        aria-label={`Remove saved location ${loc}`}
+                        className="rounded-r-full pr-2 py-1 text-slate-400 hover:text-rose-600"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-start md:col-span-3 md:pt-5.5">
+              <button
+                type="submit"
+                disabled={discovering}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:opacity-50 whitespace-nowrap"
+              >
+                {discovering ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Search className="h-4 w-4" />
+                )}
+                {discovering ? 'Searching...' : 'Search'}
+              </button>
+            </div>
+          </div>
+
+          {quickTrades.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {quickTrades.map((trade) => (
+                <button
+                  key={trade}
+                  type="button"
+                  onClick={() => setSearchTrade(trade)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                    searchTrade === trade
+                      ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                      : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  {trade}
+                </button>
+              ))}
+            </div>
+          )}
+        </form>
+
+        {/* Subtle Utility Row */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={() => setManualIngestionOpen((v) => !v)}
+            aria-expanded={manualIngestionOpen}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100"
+          >
+            <Plus className="h-3.5 w-3.5 text-indigo-600" />
+            {manualIngestionOpen ? 'Hide manual entry' : 'Add websites manually or upload CSV'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (enhanceSearchOpen ? closeSearchDrawer() : setEnhanceSearchOpen(true))}
+            aria-expanded={enhanceSearchOpen}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-slate-800"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            <span>Advanced search options</span>
+            {enhanceSearchOpen ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Manual Website Entry Drawer */}
+        {manualIngestionOpen && (
+          <div className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-slate-50/80 p-5">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Add websites directly</h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Paste company website addresses or upload a spreadsheet (.csv) and we&apos;ll look up their contact emails.
+              </p>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (singleUrl.trim()) runCrawl([singleUrl.trim()]);
+              }}
+              className="flex flex-wrap gap-2"
+            >
+              <input
+                type="text"
+                value={singleUrl}
+                onChange={(e) => setSingleUrl(e.target.value)}
+                placeholder="Add a single website (e.g. companyname.com)"
+                className="min-w-[220px] flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={crawling || !singleUrl.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4 text-indigo-600" />
+                Check Website
+              </button>
+            </form>
+
+            <div>
+              <label htmlFor="bulk-urls" className="block text-xs font-medium text-slate-600">
+                Or paste a list of websites (one per line, up to 25)
+              </label>
+              <textarea
+                id="bulk-urls"
+                rows={4}
+                value={bulkInput}
+                onChange={(e) => setBulkInput(e.target.value)}
+                placeholder={'exampleplumbing.com\nacmeheating.com'}
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,.txt"
+                className="hidden"
+                onChange={(e) => {
+                  handleCsvUpload(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={crawling}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <FileUp className="h-4 w-4 text-slate-500" />
+                Upload CSV
+              </button>
+              <button
+                type="button"
+                disabled={crawling || !bulkInput.trim()}
+                onClick={() =>
+                  runCrawl(
+                    bulkInput
+                      .split(/[\r\n,]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  )
+                }
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:opacity-50 whitespace-nowrap"
+              >
+                {crawling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Globe className="h-4 w-4" />}
+                {crawling ? 'Checking Websites...' : 'Add Websites'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Advanced Search Options Drawer (Closed by Default) */}
         {enhanceSearchOpen && (
-          <div className="mt-4 space-y-3 border border-[#323947] bg-[#0d0f12] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#232832] pb-2">
+          <div className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-slate-50/80 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-[#f59e0b]">
-                    Optional Search API Enhancement
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-slate-900">
+                    Technical Search Settings
                   </span>
                   {hasUnsavedSearchDraft && (
-                    <span className="border border-[#f59e0b]/40 bg-[#1a150b] px-1.5 py-0.5 font-mono text-[10px] text-[#f59e0b]">
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
                       Unsaved changes
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-[11px] text-[#9aa3b2]">
-                  Saved locally in SQLite &amp; <span className="font-mono text-[#e6e9ef]">user-settings.json</span>. Leave on Default ($0.00) or blank to use the built-in zero-key scraper.
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Leave on Built-in Free Search, or optionally plug in a third-party search API key.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={closeSearchDrawer}
-                className="border border-[#232832] px-2.5 py-1 text-[11px] text-[#9aa3b2] hover:text-[#e6e9ef]"
+                className="rounded-lg px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-200/60 hover:text-slate-800"
               >
-                Collapse
+                Close
               </button>
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-              <label className="block text-xs md:col-span-5">
-                <span className="text-[11px] text-[#9aa3b2]">Search Provider</span>
+              <label className="block md:col-span-5">
+                <span className="text-xs font-medium text-slate-600">Search Provider</span>
                 <select
                   value={searchConfigDraft.provider}
                   onChange={(e) => {
@@ -1220,23 +1609,23 @@ export function DiscoveryView({
                       };
                     });
                   }}
-                  className="mt-1 w-full border border-[#232832] bg-[#13161b] px-3 py-2 text-xs text-[#e6e9ef] focus:border-[#f59e0b] focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
                 >
                   {SEARCH_PROVIDERS.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.label}
+                      {FRIENDLY_SEARCH_LABELS[p.id]}
                     </option>
                   ))}
                 </select>
               </label>
 
               {searchConfigDraft.provider !== 'builtin_zero_key' && (
-                <div className="text-xs md:col-span-7">
-                  <label className="block text-[11px] text-[#9aa3b2]">
+                <div className="md:col-span-7">
+                  <label className="block text-xs font-medium text-slate-600">
                     Search API Key{' '}
-                    {searchConfigDraft.provider === 'custom' ? '(optional Bearer/X-API-KEY)' : '(BYO Key)'}
+                    {searchConfigDraft.provider === 'custom' ? '(optional)' : ''}
                   </label>
-                  <div className="mt-1 flex items-center border border-[#232832] bg-[#13161b] focus-within:border-[#f59e0b]">
+                  <div className="mt-1 flex items-center rounded-xl border border-slate-200 bg-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/15">
                     <input
                       type={showSearchApiKey ? 'text' : 'password'}
                       value={searchConfigDraft.apiKey}
@@ -1244,19 +1633,19 @@ export function DiscoveryView({
                         setSearchConfigDraft((prev) => ({ ...prev, apiKey: e.target.value }))
                       }
                       autoComplete="off"
-                      placeholder="Paste search API key (leave blank to use default scraper)"
-                      className="w-full bg-transparent px-3 py-2 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:outline-none"
+                      placeholder="Paste search API key"
+                      className="w-full bg-transparent px-3 py-2 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowSearchApiKey((v) => !v)}
-                      className="px-3 py-2 text-[#9aa3b2] hover:text-[#e6e9ef]"
+                      className="px-3 py-2 text-slate-400 hover:text-slate-700"
                       aria-label={showSearchApiKey ? 'Hide Search API key' : 'Show Search API key'}
                     >
                       {showSearchApiKey ? (
-                        <EyeOff className="h-3.5 w-3.5" />
+                        <EyeOff className="h-4 w-4" />
                       ) : (
-                        <Eye className="h-3.5 w-3.5" />
+                        <Eye className="h-4 w-4" />
                       )}
                     </button>
                   </div>
@@ -1265,9 +1654,9 @@ export function DiscoveryView({
             </div>
 
             {searchConfigDraft.provider === 'custom' && (
-              <label className="block text-xs">
-                <span className="text-[11px] text-[#9aa3b2]">
-                  Custom Search Endpoint URL (supports GET with &#123;query&#125; placeholder or POST JSON)
+              <label className="block">
+                <span className="text-xs font-medium text-slate-600">
+                  Custom Search Endpoint URL
                 </span>
                 <input
                   type="text"
@@ -1275,16 +1664,24 @@ export function DiscoveryView({
                   onChange={(e) =>
                     setSearchConfigDraft((prev) => ({ ...prev, customEndpoint: e.target.value }))
                   }
-                  placeholder="e.g., https://search.example.com/api/search?q={query}"
-                  className="mt-1 w-full border border-[#232832] bg-[#13161b] px-3 py-2 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
+                  placeholder="https://search.example.com/api/search?q={query}"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
                 />
               </label>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-[#697386]">
-                {SEARCH_PROVIDERS.find((p) => p.id === searchConfigDraft.provider)?.description}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowSearchPromptFallback((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 hover:underline"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {showSearchPromptFallback
+                  ? 'Hide AI Search Prompt'
+                  : 'Use an AI Search Prompt instead'}
+              </button>
+
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1293,7 +1690,7 @@ export function DiscoveryView({
                     setSearchConfigDraft(BLANK_SEARCH_CONFIG);
                     handleSaveSearchConfig(BLANK_SEARCH_CONFIG);
                   }}
-                  className="border border-[#232832] px-3 py-1.5 text-xs text-[#9aa3b2] hover:text-[#e6e9ef]"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 >
                   Reset to Default
                 </button>
@@ -1301,9 +1698,8 @@ export function DiscoveryView({
                   type="button"
                   disabled={savingSearchConfig}
                   onClick={() => handleSaveSearchConfig(searchConfigDraft)}
-                  className="inline-flex items-center gap-1.5 bg-[#f59e0b] px-3.5 py-1.5 text-xs font-semibold text-[#0d0f12] hover:bg-[#fbbf24] disabled:opacity-50"
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
                 >
-                  <Save className="h-3.5 w-3.5" />
                   {savingSearchConfig ? 'Saving...' : 'Save Search Settings'}
                 </button>
               </div>
@@ -1311,124 +1707,70 @@ export function DiscoveryView({
           </div>
         )}
 
-        <form onSubmit={handleDiscoverBusinesses} className="mt-4 space-y-4">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div className="lg:col-span-5">
-              <label htmlFor="search-trade" className="block text-xs font-medium text-[#9aa3b2]">
-                Target Trade / Keyword
-              </label>
-              <div className="relative mt-1.5">
-                <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#697386]" />
-                <input
-                  id="search-trade"
-                  type="text"
-                  value={searchTrade}
-                  onChange={(e) => setSearchTrade(e.target.value)}
-                  placeholder="e.g., Commercial Plumbers, HVAC Contractors"
-                  className="w-full border border-[#232832] bg-[#0d0f12] py-2 pr-3 pl-9 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                />
-              </div>
-              {quickTrades.length > 0 ? (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {quickTrades.map((trade) => (
-                    <button
-                      key={trade}
-                      type="button"
-                      onClick={() => setSearchTrade(trade)}
-                      className={`border px-2.5 py-1 text-[11px] transition-colors whitespace-nowrap ${
-                        searchTrade === trade
-                          ? 'border-[#f59e0b] bg-[#171b21] text-[#f59e0b]'
-                          : 'border-[#232832] bg-[#0d0f12] text-[#9aa3b2] hover:text-[#e6e9ef]'
-                      }`}
-                    >
-                      {trade}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-2 text-[11px] text-[#697386]">
-                  Add Target Industries in your Offering profile below for quick-select chips.
+        {/* AI Search Prompt Fallback Drawer */}
+        {showSearchPromptFallback && (
+          <div className="mt-4 space-y-3 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Find businesses with ChatGPT, Claude, or Gemini
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Copy this prompt into any AI chat with web search, then paste the websites into &ldquo;Add websites manually&rdquo;.
                 </p>
-              )}
-            </div>
-
-            <div className="lg:col-span-4">
-              <label htmlFor="search-location" className="block text-xs font-medium text-[#9aa3b2]">
-                Target City / Region
-              </label>
-              <div className="relative mt-1.5">
-                <MapPin className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#697386]" />
-                <input
-                  id="search-location"
-                  type="text"
-                  value={searchLocation}
-                  onChange={(e) => setSearchLocation(e.target.value)}
-                  placeholder="e.g., Austin, TX"
-                  className="w-full border border-[#232832] bg-[#0d0f12] py-2 pr-3 pl-9 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                />
               </div>
-              {recentLocations.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {recentLocations.map((loc) => (
-                    <span
-                      key={loc}
-                      className={`inline-flex items-center border text-[11px] transition-colors ${
-                        searchLocation.trim().toLowerCase() === loc.toLowerCase()
-                          ? 'border-[#f59e0b] bg-[#171b21] text-[#f59e0b]'
-                          : 'border-[#232832] bg-[#0d0f12] text-[#9aa3b2]'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setSearchLocation(loc)}
-                        className="px-2.5 py-1 hover:text-[#e6e9ef] whitespace-nowrap"
-                      >
-                        {loc}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeRecentLocation(loc)}
-                        aria-label={`Remove saved location ${loc}`}
-                        className="border-l border-[#232832] px-1.5 py-1 text-[#697386] hover:text-red-400"
-                      >
-                        <X className="h-2.5 w-2.5" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(searchFallbackPrompt);
+                    setCopiedSearchPrompt(true);
+                    setTimeout(() => setCopiedSearchPrompt(false), 1800);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700 whitespace-nowrap"
+                >
+                  {copiedSearchPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedSearchPrompt ? 'Copied!' : 'Copy Prompt'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSearchPromptFallback(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900"
+                >
+                  Hide
+                </button>
+              </div>
             </div>
-
-            <div className="flex items-start lg:col-span-3 lg:pt-6">
+            <pre className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-3.5 text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">
+              {searchFallbackPrompt}
+            </pre>
+            <p className="text-xs text-slate-600">
+              Got your list?{' '}
               <button
-                type="submit"
-                disabled={discovering}
-                className="inline-flex w-full items-center justify-center gap-2 bg-[#f59e0b] px-4 py-2 text-xs font-semibold text-[#0d0f12] transition-colors hover:bg-[#fbbf24] disabled:opacity-50 whitespace-nowrap"
+                type="button"
+                onClick={() => setManualIngestionOpen(true)}
+                className="font-semibold text-indigo-600 hover:underline"
               >
-                {discovering ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Search className="h-3.5 w-3.5" />
-                )}
-                {discovering ? 'Searching Public Listings...' : 'Find Local Businesses'}
-              </button>
-            </div>
+                Open manual website entry
+              </button>{' '}
+              to paste them in.
+            </p>
           </div>
-        </form>
+        )}
 
-        {/* Contextual Empty / Retry / Fallback Notice */}
+        {/* Contextual Empty / Retry Notice */}
         {discoverNotice && (
           <div
-            className={`mt-4 flex flex-wrap items-center justify-between gap-3 border px-4 py-3 text-xs ${
+            className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
               discoverNotice.kind === 'api_error'
-                ? 'border-red-500/40 bg-red-950/25 text-red-200'
-                : 'border-amber-500/40 bg-amber-950/20 text-amber-200'
+                ? 'border-rose-200 bg-rose-50 text-rose-800'
+                : 'border-amber-200 bg-amber-50 text-amber-900'
             }`}
           >
             <div className="flex items-start gap-2.5">
               <AlertCircle
                 className={`mt-0.5 h-4 w-4 shrink-0 ${
-                  discoverNotice.kind === 'api_error' ? 'text-red-400' : 'text-[#f59e0b]'
+                  discoverNotice.kind === 'api_error' ? 'text-rose-600' : 'text-amber-600'
                 }`}
               />
               <span>{discoverNotice.message}</span>
@@ -1440,17 +1782,17 @@ export function DiscoveryView({
                     type="button"
                     disabled={discovering}
                     onClick={() => handleDiscoverBusinesses(undefined, { forceBuiltin: true })}
-                    className="inline-flex items-center gap-1.5 bg-[#f59e0b] px-3 py-1.5 text-xs font-semibold text-[#0d0f12] hover:bg-[#fbbf24] disabled:opacity-50 whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 whitespace-nowrap"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Switch to Built-in Scraper ($0.00) &amp; Retry
+                    Switch to Free Search &amp; Retry
                   </button>
                   <button
                     type="button"
                     onClick={() => setEnhanceSearchOpen(true)}
-                    className="border border-[#323947] bg-[#171b21] px-3 py-1.5 text-xs font-medium text-[#e6e9ef] hover:border-[#f59e0b] whitespace-nowrap"
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                   >
-                    Edit Search Source
+                    Search Settings
                   </button>
                 </>
               )}
@@ -1464,10 +1806,10 @@ export function DiscoveryView({
                       tradeOverride: discoverNotice.broaderTrade,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 bg-[#f59e0b] px-3 py-1.5 text-xs font-semibold text-[#0d0f12] hover:bg-[#fbbf24] disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 whitespace-nowrap"
                 >
                   <Search className="h-3.5 w-3.5" />
-                  Try &quot;{discoverNotice.broaderTrade}&quot;
+                  Try &ldquo;{discoverNotice.broaderTrade}&rdquo;
                 </button>
               )}
 
@@ -1477,169 +1819,127 @@ export function DiscoveryView({
                     type="button"
                     disabled={discovering}
                     onClick={() => handleDiscoverBusinesses()}
-                    className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-1.5 text-xs font-medium text-[#e6e9ef] hover:border-[#f59e0b] disabled:opacity-50 whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Retry Search
+                    Try Again
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowSearchPromptFallback(true)}
-                    className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-1.5 text-xs font-medium text-[#38bdf8] hover:border-[#38bdf8] whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 whitespace-nowrap"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    Use Search Prompt
+                    Use AI Search Prompt
                   </button>
                 </>
               )}
-
-              {discoverNotice.kind === 'rate_limited' && (
-                <button
-                  type="button"
-                  onClick={() => setEnhanceSearchOpen(true)}
-                  className="border border-[#323947] bg-[#171b21] px-3 py-1.5 text-xs font-medium text-[#f59e0b] hover:border-[#f59e0b] whitespace-nowrap"
-                >
-                  Optional Search API
-                </button>
-              )}
             </div>
           </div>
         )}
 
-        {/* Zero-API Directory Search Prompt Fallback Drawer */}
-        {showSearchPromptFallback && (
-          <div className="mt-4 space-y-3 border border-[#323947] bg-[#0d0f12] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#38bdf8]">
-                Zero-API Directory Search Prompt (for any search-enabled web AI)
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(searchFallbackPrompt);
-                    setCopiedSearchPrompt(true);
-                    setTimeout(() => setCopiedSearchPrompt(false), 1800);
-                  }}
-                  className="inline-flex items-center gap-1.5 bg-[#f59e0b] px-3 py-1.5 text-xs font-semibold text-[#0d0f12] hover:bg-[#fbbf24] whitespace-nowrap"
-                >
-                  {copiedSearchPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedSearchPrompt ? 'Copied Search Prompt' : 'Copy Search Prompt'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSearchPromptFallback(false)}
-                  className="border border-[#232832] px-2.5 py-1.5 text-xs text-[#9aa3b2] hover:text-[#e6e9ef]"
-                >
-                  Hide
-                </button>
-              </div>
-            </div>
-            <pre className="overflow-x-auto border border-[#232832] bg-[#13161b] p-3 font-mono text-[11px] leading-relaxed text-[#cbd5e1]">
-              {searchFallbackPrompt}
-            </pre>
-            <p className="text-[11px] text-[#9aa3b2]">
-              Paste the returned domains straight into{' '}
-              <button
-                type="button"
-                onClick={() => setManualIngestionOpen(true)}
-                className="font-mono text-[#f59e0b] underline-offset-2 hover:underline"
-              >
-                + Manual URLs / CSV Import
-              </button>{' '}
-              below to crawl all of them in one click.
-            </p>
-          </div>
-        )}
-
-        {/* Discovered Results Table */}
+        {/* Search Results Preview */}
         {discoveredList.length > 0 && (
-          <div className="mt-5 border border-[#232832] bg-[#0d0f12]">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232832] px-4 py-3">
-              <div className="font-mono text-xs text-[#9aa3b2] tabular-nums">
-                <span className="text-[#e6e9ef]">{discoveredList.length}</span> clean company domains
+          <div className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3.5">
+              <div className="text-sm text-slate-700">
+                <span className="font-semibold text-slate-900">
+                  Found {discoveredList.length} business{discoveredList.length === 1 ? '' : 'es'}
+                </span>
                 {alreadyInTargetsCount > 0 && (
-                  <span className="text-[#9aa3b2]">
-                    {' '}
-                    (<span className="text-emerald-300">{newDiscoveredCount} new</span> ·{' '}
-                    {alreadyInTargetsCount} already in Targets)
+                  <span className="ml-2 text-xs text-slate-500">
+                    ({newDiscoveredCount} new · {alreadyInTargetsCount} already in list)
                   </span>
-                )}{' '}
-                · {selectedDiscoveredIds.length} selected
-                {discoverSourceBreakdown}
+                )}
               </div>
+
               <div className="flex flex-wrap items-center gap-2">
                 {alreadyInTargetsCount > 0 && newDiscoveredCount > 0 && (
                   <button
                     type="button"
                     onClick={() => setSelectedDiscoveredIds(newDiscoveredIds)}
-                    className="inline-flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-950/25 px-3 py-2 text-xs font-medium text-emerald-300 transition-colors hover:border-emerald-400 whitespace-nowrap"
+                    className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 whitespace-nowrap"
                   >
-                    Select New Only ({newDiscoveredCount})
+                    Select new only ({newDiscoveredCount})
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={handleExportDiscoveredTxt}
-                  className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-2 text-xs font-medium text-[#e6e9ef] transition-colors hover:border-[#38bdf8] whitespace-nowrap"
-                >
-                  <Download className="h-3.5 w-3.5 text-[#38bdf8]" />
-                  Export Plain Text (.txt)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyDiscoveredDomains}
-                  className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-2 text-xs font-medium text-[#e6e9ef] transition-colors hover:border-[#38bdf8] whitespace-nowrap"
-                >
-                  {copiedDomains ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 text-[#9aa3b2]" />
-                  )}
-                  {copiedDomains ? 'Copied Domains' : 'Copy Domains'}
-                </button>
-                {selectedDiscoveredIds.length > 0 && (
+
+                <div ref={resultsMoreRef} className="relative">
                   <button
                     type="button"
-                    onClick={handleRemoveSelectedDiscovered}
-                    className="inline-flex items-center gap-1.5 border border-red-500/40 bg-red-950/25 px-3 py-2 text-xs font-medium text-red-300 transition-colors hover:border-red-400 whitespace-nowrap"
+                    onClick={() => setResultsMoreOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Remove Selected ({selectedDiscoveredIds.length})
+                    <MoreHorizontal className="h-4 w-4 text-slate-500" />
+                    More
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleClearDiscovered}
-                  className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#13161b] px-3 py-2 text-xs font-medium text-[#9aa3b2] transition-colors hover:border-red-500/50 hover:text-red-300 whitespace-nowrap"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Clear Results
-                </button>
+
+                  {resultsMoreOpen && (
+                    <div className="absolute right-0 z-20 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={handleCopyDiscoveredDomains}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        {copiedDomains ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5 text-slate-400" />
+                        )}
+                        {copiedDomains ? 'Copied websites!' : 'Copy websites'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportDiscoveredTxt}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <Download className="h-3.5 w-3.5 text-slate-400" />
+                        Download list (.txt)
+                      </button>
+                      {selectedDiscoveredIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveSelectedDiscovered}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove selected ({selectedDiscoveredIds.length})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleClearDiscovered}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        <X className="h-3.5 w-3.5 text-slate-400" />
+                        Clear results
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   disabled={crawling || selectedDiscoveredIds.length === 0}
                   onClick={handleSendDiscoveredToCrawler}
-                  className="inline-flex items-center gap-2 bg-[#f59e0b] px-4 py-2 text-xs font-semibold text-[#0d0f12] transition-colors hover:bg-[#fbbf24] disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:opacity-50 whitespace-nowrap"
                 >
-                  {crawling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
+                  {crawling ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
                   {crawling
-                    ? 'Crawling Selected...'
-                    : `Send Selected to Crawler & Run (${selectedDiscoveredIds.length})`}
+                    ? 'Finding Emails...'
+                    : `Add Selected & Find Emails (${selectedDiscoveredIds.length})`}
                 </button>
               </div>
             </div>
 
-            {discoverMeta?.fallbackNote && (
-              <div className="border-b border-[#232832] bg-[#0d1822]/70 px-4 py-2 text-[11px] text-[#bae6fd]">
-                {discoverMeta.fallbackNote}
-              </div>
-            )}
-
             <div className="max-h-72 overflow-y-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 bg-[#13161b] text-[#9aa3b2]">
-                  <tr className="border-b border-[#232832]">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                  <tr>
                     <th className="w-10 px-4 py-2.5">
                       <input
                         type="checkbox"
@@ -1649,67 +1949,68 @@ export function DiscoveryView({
                         }
                         onChange={toggleSelectAllDiscovered}
                         aria-label="Select all discovered businesses"
-                        className="h-3.5 w-3.5 accent-[#f59e0b]"
+                        className="h-4 w-4 rounded accent-indigo-600"
                       />
                     </th>
-                    <th className="px-4 py-2.5 font-medium">Business Name</th>
-                    <th className="px-4 py-2.5 font-medium">Official Domain</th>
-                    <th className="px-4 py-2.5 font-medium">Locality / Trade</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Source</th>
-                    <th className="w-12 px-4 py-2.5 text-right font-medium">Remove</th>
+                    <th className="px-4 py-2.5 font-medium">Business</th>
+                    <th className="px-4 py-2.5 font-medium">Website</th>
+                    <th className="px-4 py-2.5 font-medium">Location</th>
+                    <th className="w-12 px-4 py-2.5 text-right font-medium">
+                      <span className="sr-only">Remove</span>
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#232832]">
+                <tbody className="divide-y divide-slate-100 bg-white">
                   {discoveredList.map((item) => {
                     const alreadyInTargets = existingLeadDomains.has(item.domain.toLowerCase());
                     return (
                       <tr
                         key={item.id}
-                        className={`hover:bg-[#171b21] ${alreadyInTargets ? 'opacity-75' : ''}`}
+                        className={`transition-colors hover:bg-slate-50/80 ${
+                          alreadyInTargets ? 'opacity-70' : ''
+                        }`}
                       >
-                        <td className="px-4 py-2.5">
+                        <td className="px-4 py-3">
                           <input
                             type="checkbox"
                             checked={selectedDiscoveredIds.includes(item.id)}
                             onChange={() => toggleDiscoveredSelect(item.id)}
                             aria-label={`Select ${item.companyName}`}
-                            className="h-3.5 w-3.5 accent-[#f59e0b]"
+                            className="h-4 w-4 rounded accent-indigo-600"
                           />
                         </td>
-                        <td className="px-4 py-2.5 font-medium text-[#e6e9ef]">{item.companyName}</td>
-                        <td className="px-4 py-2.5 font-mono">
+                        <td className="px-4 py-3 font-medium text-slate-900">{item.companyName}</td>
+                        <td className="px-4 py-3 text-xs">
                           <div className="flex flex-wrap items-center gap-2">
                             <a
                               href={`https://${item.domain}`}
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 text-[#38bdf8] hover:underline"
+                              className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"
                             >
                               {item.domain}
                               <ExternalLink className="h-3 w-3 shrink-0 opacity-80" />
                             </a>
                             {alreadyInTargets && (
-                              <span className="border border-emerald-500/40 bg-emerald-950/30 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                                In Targets
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                                Already in list
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-2.5 text-[#9aa3b2]">
-                          {item.locality} · {item.categories}
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {item.locality}
+                          {item.categories ? ` · ${item.categories}` : ''}
                         </td>
-                        <td className="px-4 py-2.5 text-right font-mono text-[11px] text-[#9aa3b2]">
-                          {item.source}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
+                        <td className="px-4 py-3 text-right">
                           <button
                             type="button"
                             onClick={() => handleRemoveDiscoveredRow(item.id)}
                             aria-label={`Remove ${item.domain}`}
-                            className="p-1 text-[#697386] transition-colors hover:text-red-400"
+                            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4" />
                           </button>
                         </td>
                       </tr>
@@ -1722,648 +2023,185 @@ export function DiscoveryView({
         )}
       </section>
 
-      {/* Manual Target URLs / CSV Import */}
-      <section className="border border-[#232832] bg-[#13161b]">
-        <button
-          type="button"
-          onClick={() => setManualIngestionOpen((v) => !v)}
-          aria-expanded={manualIngestionOpen}
-          className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-[#171b21]"
-        >
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-mono text-xs font-semibold text-[#f59e0b]">
-              {manualIngestionOpen ? '−' : '+'} Manual URLs / CSV Import
-            </span>
-            <span className="text-xs text-[#9aa3b2]">
-              Paste domains, upload a CSV, or crawl a single URL
-            </span>
-          </div>
-          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#38bdf8] shrink-0">
-            {manualIngestionOpen ? (
-              <>
-                Hide <ChevronDown className="h-3.5 w-3.5" />
-              </>
-            ) : (
-              <>
-                Expand <ChevronRight className="h-3.5 w-3.5" />
-              </>
-            )}
-          </span>
-        </button>
-
-        {manualIngestionOpen && (
-          <div className="space-y-4 border-t border-[#232832] p-5">
-            <p className="text-xs text-[#9aa3b2]">
-              Live HTTP crawl of root + up to 5 internal contact, about, team &amp; leadership links + DNS MX verification.
-            </p>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (singleUrl.trim()) runCrawl([singleUrl.trim()]);
-              }}
-              className="flex gap-2"
-            >
-              <input
-                type="text"
-                value={singleUrl}
-                onChange={(e) => setSingleUrl(e.target.value)}
-                placeholder="Add single target (e.g. companydomain.com)"
-                className="flex-1 border border-[#232832] bg-[#0d0f12] px-3 py-2 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={crawling || !singleUrl.trim()}
-                className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3.5 py-2 text-xs font-medium text-[#e6e9ef] hover:border-[#f59e0b] disabled:opacity-50 whitespace-nowrap"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Crawl Target
-              </button>
-            </form>
-
-            <div>
-              <label htmlFor="bulk-urls" className="block text-xs font-medium text-[#9aa3b2]">
-                Batch URLs or Domains (one per line)
-              </label>
-              <textarea
-                id="bulk-urls"
-                rows={4}
-                value={bulkInput}
-                onChange={(e) => setBulkInput(e.target.value)}
-                placeholder="Enter one domain or URL per line (max 25)"
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] p-3 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
+      {/* Card 2: Your Leads */}
+      <section
+        ref={directoryRef}
+        id="target-directory"
+        className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
+      >
+        {/* Header Bar with Primary Write Emails CTA */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-6 py-5">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-base font-semibold text-slate-900">Your Leads</h2>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 tabular-nums">
+                {leads.length} {leads.length === 1 ? 'business' : 'businesses'}
+              </span>
             </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+              <span>
+                Writing with: <strong className="font-medium text-slate-700">{activeModeLabel}</strong>{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenEngineSetup()}
+                  className="font-medium text-indigo-600 hover:underline"
+                >
+                  Change
+                </button>
+              </span>
+              {!isProfileIncomplete && onGoToBusinessProfile && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Sending as <strong className="font-medium text-slate-700">{profile.businessName}</strong>{' '}
+                    <button
+                      type="button"
+                      onClick={onGoToBusinessProfile}
+                      className="font-medium text-indigo-600 hover:underline"
+                    >
+                      Edit business info
+                    </button>
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,.txt"
-                className="hidden"
-                onChange={(e) => {
-                  handleCsvUpload(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isManualMode ? (
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={crawling}
-                className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-2 text-xs font-medium text-[#e6e9ef] hover:border-[#38bdf8] whitespace-nowrap"
+                disabled={targetCount === 0}
+                onClick={handleOpenManualBatchClick}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
               >
-                <FileUp className="h-3.5 w-3.5" />
-                Upload CSV
+                <Sparkles className="h-4 w-4" />
+                <span>Write Emails with ChatGPT / Claude ({targetCount})</span>
               </button>
+            ) : (
               <button
                 type="button"
-                disabled={crawling || !bulkInput.trim()}
-                onClick={() =>
-                  runCrawl(
-                    bulkInput
-                      .split(/[\r\n,]+/)
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  )
-                }
-                className="inline-flex items-center gap-1.5 bg-[#f59e0b] px-4 py-2 text-xs font-semibold text-[#0d0f12] transition-colors hover:bg-[#fbbf24] disabled:opacity-50 whitespace-nowrap"
+                disabled={enriching || targetCount === 0}
+                onClick={handleEnrich}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
               >
-                {crawling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
-                {crawling ? 'Crawling...' : 'Run Crawler'}
+                {enriching ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Writing emails... ({targetCount})</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-4 w-4" />
+                    <span>Write Personalized Emails ({targetCount})</span>
+                  </>
+                )}
               </button>
+            )}
+
+            {enrichedDraftCount > 0 && (
+              <button
+                type="button"
+                onClick={onGoToReview}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 whitespace-nowrap"
+              >
+                <Mail className="h-4 w-4" />
+                <span>View Email Drafts ({enrichedDraftCount}) →</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Inline Progress & Celebration Strips */}
+        {enriching && (
+          <div className="flex items-center justify-between gap-3 border-b border-indigo-100 bg-indigo-50/70 px-6 py-3 text-sm text-indigo-900">
+            <div className="flex items-center gap-2.5">
+              <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+              <span>
+                Writing personalized emails for {effectiveSelectedLeads.length} business
+                {effectiveSelectedLeads.length === 1 ? '' : 'es'}...
+              </span>
             </div>
           </div>
         )}
-      </section>
 
-      {/* Outreach Draft Engine */}
-      <section
-        ref={section02Ref}
-        className="flex flex-col justify-between border border-[#232832] bg-[#13161b] p-5"
-      >
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232832] pb-3">
-              <div>
-                <h2 className="text-sm font-semibold text-[#e6e9ef]">Outreach Draft Engine</h2>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#9aa3b2]">
-                  {isProfileIncomplete ? (
-                    <span className="inline-flex items-center gap-1.5 border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-2.5 py-1 text-xs font-medium text-[#f59e0b]">
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                      Enter your business name and sender name to personalize outreach
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleOpenOfferingEditor}
-                      className="inline-flex items-center gap-1.5 text-left hover:text-[#e6e9ef]"
-                    >
-                      <span>
-                        Active offering:{' '}
-                        <span className="font-medium text-[#e6e9ef]">{profile.businessName}</span>
-                        {profile.websiteUrl ? (
-                          <span className="font-mono text-[#38bdf8]"> ({profile.websiteUrl})</span>
-                        ) : null}
-                        {' · '}Sender: <span className="text-[#e6e9ef]">{profile.senderName}</span>
-                        {profile.promoCode ? (
-                          <>
-                            {' '}
-                            · Promo <span className="font-mono text-[#f59e0b]">{profile.promoCode}</span>
-                          </>
-                        ) : null}
-                      </span>
-                      <span className="inline-flex items-center gap-1 border border-[#323947] bg-[#171b21] px-2 py-0.5 font-mono text-[10px] text-[#f59e0b]">
-                        <Pencil className="h-2.5 w-2.5" />
-                        {offeringEditorOpen ? 'Close' : 'Edit Offering'}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenEngineSetup()}
-                className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-2.5 py-1 text-xs text-[#38bdf8] hover:border-[#38bdf8] whitespace-nowrap"
-              >
-                <Zap className="h-3 w-3" />
-                Configure AI Engine
-              </button>
-            </div>
-
-            {offeringEditorOpen && (
-              <form
-                onSubmit={handleSaveInlineOffering}
-                className={`mt-4 space-y-3 border bg-[#0d0f12] p-4 ${
-                  profileGuardError ? 'border-red-500/60' : 'border-[#323947]'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#232832] pb-2.5">
-                  <span className="font-mono text-xs font-semibold text-[#f59e0b]">
-                    Business Profile &amp; Explicit Offer Mechanics
-                  </span>
-                  <button
-                    type="button"
-                    disabled={savingProfile}
-                    onClick={handleResetBlankOffering}
-                    className="border border-[#323947] bg-[#13161b] px-2.5 py-1 text-[11px] font-medium text-[#e6e9ef] hover:border-[#f59e0b]"
-                  >
-                    Reset to Blank Profile
-                  </button>
-                </div>
-
-                {profileGuardError && (
-                  <div className="flex items-center gap-2 border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-300">
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
-                    <span>{profileGuardError}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Business or Product Name <span className="text-[#f59e0b]">*</span>
-                    </label>
-                    <input
-                      ref={businessNameInputRef}
-                      type="text"
-                      value={draftProfile.businessName}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDraftProfile({ ...draftProfile, businessName: val });
-                        if (val.trim()) {
-                          setMissingFields((prev) => ({ ...prev, businessName: false }));
-                          if (draftProfile.senderName.trim()) setProfileGuardError(null);
-                        }
-                      }}
-                      placeholder="e.g., Acme Industrial Supply"
-                      className={`mt-1 w-full border bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:outline-none ${
-                        missingFields.businessName
-                          ? 'border-red-500 ring-1 ring-red-500/60 focus:border-red-400'
-                          : 'border-[#232832] focus:border-[#f59e0b]'
-                      }`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Official Website URL
-                    </label>
-                    <input
-                      type="text"
-                      value={draftProfile.websiteUrl}
-                      onChange={(e) =>
-                        setDraftProfile({ ...draftProfile, websiteUrl: e.target.value })
-                      }
-                      placeholder="e.g., https://acmeindustrial.com"
-                      className="mt-1 w-full border border-[#232832] bg-[#13161b] px-2.5 py-1.5 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Sender Full Name &amp; Title <span className="text-[#f59e0b]">*</span>
-                    </label>
-                    <input
-                      ref={senderNameInputRef}
-                      type="text"
-                      value={draftProfile.senderName}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDraftProfile({ ...draftProfile, senderName: val });
-                        if (val.trim()) {
-                          setMissingFields((prev) => ({ ...prev, senderName: false }));
-                          if (draftProfile.businessName.trim()) setProfileGuardError(null);
-                        }
-                      }}
-                      placeholder="e.g., Jordan Taylor, Founder"
-                      className={`mt-1 w-full border bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:outline-none ${
-                        missingFields.senderName
-                          ? 'border-red-500 ring-1 ring-red-500/60 focus:border-red-400'
-                          : 'border-[#232832] focus:border-[#f59e0b]'
-                      }`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Local / Credibility Context (optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={draftProfile.senderContext}
-                      onChange={(e) =>
-                        setDraftProfile({ ...draftProfile, senderContext: e.target.value })
-                      }
-                      placeholder="e.g., Local family-owned supplier"
-                      className="mt-1 w-full border border-[#232832] bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                    Core Value Proposition / What Problem You Solve
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={draftProfile.valueProp}
-                    onChange={(e) =>
-                      setDraftProfile({ ...draftProfile, valueProp: e.target.value })
-                    }
-                    placeholder="What your product does and why target customers reply..."
-                    className="mt-1 w-full border border-[#232832] bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Target Industries / Customer Types (comma-separated)
-                    </label>
-                    <input
-                      type="text"
-                      value={tradesInput}
-                      onChange={(e) => setTradesInput(e.target.value)}
-                      placeholder="e.g., Commercial Plumbers, HVAC Contractors"
-                      className="mt-1 w-full border border-[#232832] bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Primary Offer or Trial Terms (optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={draftProfile.standardOffer}
-                      onChange={(e) =>
-                        setDraftProfile({ ...draftProfile, standardOffer: e.target.value })
-                      }
-                      placeholder="e.g., 14-day free trial or Free on-site quote"
-                      className="mt-1 w-full border border-[#232832] bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Promo Code (optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={draftProfile.promoCode}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDraftProfile({ ...draftProfile, promoCode: val });
-                        if (!val.trim()) {
-                          setMissingFields((prev) => ({ ...prev, promoBenefit: false }));
-                        }
-                      }}
-                      placeholder="Leave blank if none"
-                      className="mt-1 w-full border border-[#232832] bg-[#13161b] px-2.5 py-1.5 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Exact Meaning of Promo Code{' '}
-                      {draftProfile.promoCode.trim() ? (
-                        <span className="text-[#f59e0b]">* (required when code is set)</span>
-                      ) : (
-                        '(optional)'
-                      )}
-                    </label>
-                    <input
-                      ref={promoBenefitInputRef}
-                      type="text"
-                      value={draftProfile.promoBenefit}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDraftProfile({ ...draftProfile, promoBenefit: val });
-                        if (val.trim()) {
-                          setMissingFields((prev) => ({ ...prev, promoBenefit: false }));
-                          if (draftProfile.businessName.trim() && draftProfile.senderName.trim()) {
-                            setProfileGuardError(null);
-                          }
-                        }
-                      }}
-                      placeholder="e.g., Unlocks 50% off the first paid month AFTER the 14-day trial"
-                      className={`mt-1 w-full border bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:outline-none ${
-                        missingFields.promoBenefit
-                          ? 'border-red-500 ring-1 ring-red-500/60 focus:border-red-400'
-                          : 'border-[#232832] focus:border-[#f59e0b]'
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Specific Hook / Proof Point / Live Data Snippet (optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={draftProfile.valueSnippet}
-                      onChange={(e) =>
-                        setDraftProfile({ ...draftProfile, valueSnippet: e.target.value })
-                      }
-                      placeholder="e.g., Case study saving 6 hrs/week"
-                      className="mt-1 w-full border border-[#232832] bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                      Preferred Sign-off Question / CTA
-                    </label>
-                    <input
-                      type="text"
-                      value={draftProfile.callToAction}
-                      onChange={(e) =>
-                        setDraftProfile({ ...draftProfile, callToAction: e.target.value })
-                      }
-                      placeholder="e.g., Worth a quick look this week?"
-                      className="mt-1 w-full border border-[#232832] bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  {!isProfileIncomplete && (
-                    <button
-                      type="button"
-                      onClick={() => setOfferingEditorOpen(false)}
-                      className="border border-[#232832] px-3 py-1.5 text-xs text-[#9aa3b2] hover:text-[#e6e9ef]"
-                    >
-                      Cancel
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={savingProfile}
-                    className="inline-flex items-center gap-1.5 border border-emerald-500/60 bg-emerald-950/25 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 transition-colors hover:border-emerald-400 hover:bg-emerald-950/45 disabled:opacity-50"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {savingProfile ? 'Saving...' : 'Save Profile'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <div className="mt-4">
-              <div className="text-xs font-medium text-[#9aa3b2]">Select Extraction Mode</div>
-              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {extractionModeLabels.map((mode) => {
-                  const active = settings.extractionMode === mode.id;
-                  return (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      onClick={() => {
-                        onUpdateSettings({ extractionMode: mode.id });
-                        if (mode.needsConfig) {
-                          onOpenEngineSetup(mode.id);
-                        }
-                      }}
-                      className={`flex flex-col items-start border px-3.5 py-2.5 text-left transition-colors ${
-                        active
-                          ? 'border-[#f59e0b] bg-[#171b21]'
-                          : 'border-[#232832] bg-[#0d0f12] hover:border-[#323947]'
-                      }`}
-                    >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <span className={`text-xs font-semibold ${active ? 'text-[#f59e0b]' : 'text-[#e6e9ef]'}`}>
-                          {mode.label}
-                        </span>
-                        <span className="font-mono text-[11px] text-[#38bdf8]">{mode.cost}</span>
-                      </div>
-                      <span
-                        className={`mt-1 w-full truncate font-mono text-[11px] ${
-                          mode.needsConfig ? 'text-[#f59e0b]' : 'text-[#9aa3b2]'
-                        }`}
-                      >
-                        {mode.detail}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-5 space-y-3 border-t border-[#232832] pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9aa3b2]">
-              <div>
-                Target scope:{' '}
-                <span className="font-mono text-[#e6e9ef] tabular-nums">
-                  {effectiveSelectedLeads.length}{' '}
-                  {selectedIds.length > 0 ? 'selected' : 'crawled / unenriched'} target(s)
-                </span>
-              </div>
-              <span className="font-mono text-[11px] text-[#697386]">
-                Mode:{' '}
-                <span className="text-[#38bdf8]">
-                  {settings.extractionMode === 'manual_batch'
-                    ? 'Manual Batch ($0.00)'
-                    : settings.extractionMode === 'local_llm'
-                      ? settings.localConfig.modelId.trim() || 'Local LLM'
-                      : settings.externalConfig.modelId.trim() || 'External API'}
-                </span>
+        {justEnrichedCount !== null && justEnrichedCount > 0 && !enriching && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200/80 bg-emerald-50 px-6 py-3.5 text-sm text-emerald-900">
+            <div className="flex items-center gap-2">
+              <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>
+                <strong>{justEnrichedCount}</strong> personalized email draft
+                {justEnrichedCount === 1 ? ' is' : 's are'} ready!
               </span>
             </div>
-
-            {(() => {
-              const enrichedDraftCount = leads.filter(
-                (l) => l.status === 'pending_review' || l.status === 'approved'
-              ).length;
-              const targetCount = effectiveSelectedLeads.length;
-              const isManual = settings.extractionMode === 'manual_batch';
-
-              return (
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
-                  {isManual ? (
-                    <button
-                      type="button"
-                      disabled={targetCount === 0}
-                      onClick={handleOpenManualBatchClick}
-                      className="inline-flex flex-1 items-center justify-center gap-2.5 bg-[#f59e0b] px-6 py-3.5 text-sm font-bold text-[#0d0f12] transition-colors hover:bg-[#fbbf24] disabled:cursor-not-allowed disabled:opacity-45"
-                    >
-                      <span>
-                        Copy Batch Prompt &amp; Paste JSON ({targetCount})
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={enriching || targetCount === 0}
-                      onClick={handleEnrich}
-                      className="inline-flex flex-1 items-center justify-center gap-2.5 bg-[#f59e0b] px-6 py-3.5 text-sm font-bold text-[#0d0f12] transition-colors hover:bg-[#fbbf24] disabled:cursor-not-allowed disabled:opacity-45"
-                    >
-                      {enriching ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          <span>Generating Outreach Emails ({targetCount})...</span>
-                        </>
-                      ) : (
-                        <span>
-                          Generate Outreach Emails ({targetCount})
-                        </span>
-                      )}
-                    </button>
-                  )}
-
-                  {enrichedDraftCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={onGoToReview}
-                      className="inline-flex items-center justify-center gap-2 border border-emerald-400/70 bg-emerald-950/30 px-5 py-3 text-xs font-bold text-emerald-300 transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] whitespace-nowrap shrink-0"
-                    >
-                      Review Queue ({enrichedDraftCount}) →
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
-
-            {enriching && (
-              <div className="flex items-center justify-between gap-3 border border-[#38bdf8]/40 bg-[#0d1822] px-4 py-2.5 text-xs text-[#bae6fd]">
-                <div className="flex items-center gap-2.5">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#38bdf8]" />
-                  <span>
-                    Generating plain-text outreach drafts for {effectiveSelectedLeads.length} target(s)...
-                  </span>
-                </div>
-                <span className="font-mono text-[11px] text-[#38bdf8]">Running AI pipeline</span>
-              </div>
-            )}
-
-            {justEnrichedCount !== null && justEnrichedCount > 0 && !enriching && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border border-emerald-500/50 bg-emerald-950/25 px-4 py-3 text-xs text-emerald-200">
-                <div className="flex items-center gap-2">
-                  <Check className="h-4 w-4 shrink-0 text-emerald-400" />
-                  <span>
-                    Generated <strong className="font-mono">{justEnrichedCount}</strong> personalized outreach email(s). Ready to review and send.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={onGoToReview}
-                  className="inline-flex items-center gap-1.5 bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-[#0d0f12] transition-colors hover:bg-emerald-300 whitespace-nowrap"
-                >
-                  Go to Review Queue →
-                </button>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={onGoToReview}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
+            >
+              Review &amp; Send →
+            </button>
           </div>
-        </section>
+        )}
 
-      {/* Discovered Targets */}
-      <section ref={directoryRef} id="target-directory" className="border border-[#232832] bg-[#13161b]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#232832] px-5 py-3.5">
-          <div>
-            <h3 className="text-sm font-semibold text-[#e6e9ef]">Discovered Targets</h3>
-            <p className="mt-0.5 text-[11px] text-[#9aa3b2]">
-              Click a row to inspect emails, edit contact details, or re-crawl.
-            </p>
-          </div>
-          <span className="font-mono text-xs text-[#697386] tabular-nums">
-            {crawledOrAll.length} domain(s)
-          </span>
-        </div>
-
-        {crawledOrAll.length === 0 ? (
+        {leads.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-            <p className="text-sm font-medium text-[#e6e9ef]">No targets ingested yet</p>
-            <p className="mt-1 max-w-md text-xs text-[#9aa3b2]">
-              Use Local Business Search above to discover official company domains automatically, or paste domains into Manual Target Ingestion.
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+              <Search className="h-5 w-5" />
+            </div>
+            <p className="mt-4 text-base font-semibold text-slate-900">No businesses added yet</p>
+            <p className="mt-1 max-w-md text-sm text-slate-600">
+              Search for local businesses above or add websites manually to get started.
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            {/* Bulk Action Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232832] bg-[#0d0f12] px-4 py-2.5">
+          <div>
+            {/* Clean Table Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-3">
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-[#9aa3b2] hover:text-[#e6e9ef]">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 hover:text-slate-900">
                   <input
                     type="checkbox"
                     checked={selectedIds.length === leads.length && leads.length > 0}
                     onChange={toggleSelectAll}
                     aria-label="Select all targets"
-                    className="h-3.5 w-3.5 accent-[#f59e0b]"
+                    className="h-4 w-4 rounded accent-indigo-600"
                   />
-                  <span className="font-mono text-[11px]">
+                  <span>
                     {selectedIds.length > 0
                       ? `${selectedIds.length} of ${leads.length} selected`
-                      : `Select All (${leads.length})`}
+                      : `Select all (${leads.length})`}
                   </span>
                 </label>
 
                 {selectedIds.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 border-l border-[#232832] pl-3">
+                  <div className="flex flex-wrap items-center gap-2 border-l border-slate-200 pl-3">
+                    <button
+                      type="button"
+                      disabled={crawling || bulkDeleting}
+                      onClick={handleBatchRecrawlSelected}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {crawling ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3 w-3 text-indigo-600" />
+                      )}
+                      Refresh info ({selectedIds.length})
+                    </button>
+
                     <button
                       type="button"
                       disabled={bulkDeleting || crawling}
                       onClick={handleBatchDeleteSelected}
-                      className="inline-flex items-center gap-1.5 border border-red-500/40 bg-red-950/25 px-3 py-1.5 font-mono text-[11px] font-medium text-red-300 transition-colors hover:border-red-400 hover:bg-red-950/45 disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50 whitespace-nowrap"
                     >
                       {bulkDeleting ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
                       ) : (
                         <Trash2 className="h-3 w-3" />
                       )}
-                      Delete Selected ({selectedIds.length})
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={crawling || bulkDeleting}
-                      onClick={handleBatchRecrawlSelected}
-                      className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-1.5 font-mono text-[11px] font-medium text-[#38bdf8] transition-colors hover:border-[#38bdf8] disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {crawling ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-3 w-3" />
-                      )}
-                      Re-Crawl Selected ({selectedIds.length})
+                      Remove ({selectedIds.length})
                     </button>
                   </div>
                 )}
@@ -2375,443 +2213,460 @@ export function DiscoveryView({
                     type="button"
                     disabled={bulkDeleting || crawling}
                     onClick={handleDeduplicateAliases}
-                    className="inline-flex items-center gap-1.5 border border-[#f59e0b]/50 bg-[#1a150b] px-3 py-1.5 font-mono text-[11px] font-medium text-[#f59e0b] transition-colors hover:border-[#f59e0b] disabled:opacity-50 whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap"
                   >
-                    Deduplicate Shared Inboxes ({duplicateAliasIds.length})
+                    Remove duplicate emails ({duplicateAliasIds.length})
                   </button>
                 )}
 
                 {confirmClearAll ? (
-                  <>
-                    <span className="font-mono text-[11px] text-amber-300">
-                      Wipe all {leads.length} lead(s) from SQLite?
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-slate-700">
+                      Remove all {leads.length} businesses?
                     </span>
                     <button
                       type="button"
                       disabled={bulkDeleting}
                       onClick={handleClearEntireTable}
-                      className="inline-flex items-center gap-1.5 border border-red-500/50 bg-red-950/40 px-3 py-1.5 font-mono text-[11px] font-semibold text-red-200 hover:border-red-400 disabled:opacity-50 whitespace-nowrap"
+                      className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-50 whitespace-nowrap"
                     >
-                      Confirm Clear All
+                      Yes, clear all
                     </button>
                     <button
                       type="button"
                       disabled={bulkDeleting}
                       onClick={() => setConfirmClearAll(false)}
-                      className="border border-[#232832] bg-[#13161b] px-2.5 py-1.5 font-mono text-[11px] text-[#9aa3b2] hover:text-[#e6e9ef]"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900"
                     >
                       Cancel
                     </button>
-                  </>
+                  </div>
                 ) : (
                   <button
                     type="button"
                     disabled={bulkDeleting || crawling}
                     onClick={() => setConfirmClearAll(true)}
-                    className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#13161b] px-3 py-1.5 font-mono text-[11px] font-medium text-[#9aa3b2] transition-colors hover:border-red-500/50 hover:text-red-300 disabled:opacity-50 whitespace-nowrap"
+                    className="text-xs font-medium text-slate-500 transition-colors hover:text-rose-600 disabled:opacity-50 whitespace-nowrap"
                   >
-                    <Trash2 className="h-3 w-3" />
-                    Clear Entire Table
+                    Clear all
                   </button>
                 )}
               </div>
             </div>
 
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#232832] bg-[#0d0f12] text-[#9aa3b2]">
-                  <th className="w-10 px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.length === leads.length && leads.length > 0}
-                      onChange={toggleSelectAll}
-                      aria-label="Select all targets in header"
-                      className="h-3.5 w-3.5 accent-[#f59e0b]"
-                    />
-                  </th>
-                  <th className="px-4 py-3 font-medium">Domain & Company</th>
-                  <th className="px-4 py-3 font-medium">Priority Contact</th>
-                  <th className="px-4 py-3 font-medium">MX & Crawl Scope</th>
-                  <th className="px-4 py-3 font-medium">Leadership</th>
-                  <th className="px-4 py-3 font-medium">State</th>
-                  <th className="px-4 py-3 text-right font-medium">Remove</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#232832]">
-                {crawledOrAll.map((lead) => {
-                  const activeEmail = lead.recommendedEmail || lead.discoveredEmails[0]?.email || '';
-                  const activeCandidate =
-                    lead.discoveredEmails.find(
-                      (e) => e.email.toLowerCase() === activeEmail.toLowerCase()
-                    ) || lead.discoveredEmails[0];
-                  const isExpanded = expandedLeadId === lead.id;
-                  const duplicateInfo = duplicateAliasByLeadId.get(lead.id);
+            {/* Simplified 4-Column Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200/80 bg-slate-50/40 text-xs text-slate-500">
+                    <th className="w-12 px-6 py-3" />
+                    <th className="px-4 py-3 font-medium">Business</th>
+                    <th className="px-4 py-3 font-medium">Contact Email</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="w-14 px-6 py-3 text-right font-medium">
+                      <span className="sr-only">Remove</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {leads.map((lead) => {
+                    const activeEmail = lead.recommendedEmail || lead.discoveredEmails[0]?.email || '';
+                    const activeCandidate =
+                      lead.discoveredEmails.find(
+                        (e) => e.email.toLowerCase() === activeEmail.toLowerCase()
+                      ) || lead.discoveredEmails[0];
+                    const isExpanded = expandedLeadId === lead.id;
+                    const duplicateInfo = duplicateAliasByLeadId.get(lead.id);
+                    const statusBadge = getFriendlyStatusBadge(lead.status);
+                    const techOpen = Boolean(techDetailsOpenByLeadId[lead.id]);
 
-                  return (
-                    <Fragment key={lead.id}>
-                      <tr
-                        onClick={() => toggleExpandLead(lead)}
-                        className={`cursor-pointer transition-colors ${
-                          isExpanded ? 'bg-[#171b21]' : 'hover:bg-[#171b21]'
-                        }`}
-                      >
-                        <td
-                          className="px-4 py-3"
-                          onClick={(e) => e.stopPropagation()}
+                    return (
+                      <Fragment key={lead.id}>
+                        <tr
+                          onClick={() => toggleExpandLead(lead)}
+                          className={`cursor-pointer transition-colors ${
+                            isExpanded ? 'bg-indigo-50/40' : 'hover:bg-slate-50/80'
+                          }`}
                         >
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={selectedIds.includes(lead.id)}
-                              onChange={() => toggleSelect(lead.id)}
-                              aria-label={`Select ${lead.domain}`}
-                              className="h-3.5 w-3.5 accent-[#f59e0b]"
-                            />
-                            {isExpanded ? (
-                              <ChevronDown className="h-3.5 w-3.5 text-[#f59e0b]" />
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5 text-[#697386]" />
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-[#e6e9ef]">
-                            {lead.companyName || lead.domain}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[11px]">
-                            <a
-                              href={`https://${lead.domain}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 text-[#38bdf8] hover:underline"
-                            >
-                              {lead.domain}
-                              <ExternalLink className="h-3 w-3 shrink-0 opacity-80" />
-                            </a>
-                            {lead.tradeSpecialty ? (
-                              <span className="text-[#9aa3b2]">· {lead.tradeSpecialty}</span>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          {activeEmail ? (
-                            <div>
-                              <div className="font-mono text-[#e6e9ef]">{activeEmail}</div>
-                              <div className="mt-0.5 text-[11px] text-[#9aa3b2]">
-                                {activeCandidate?.priority === 'named'
-                                  ? 'Named inbox'
-                                  : activeCandidate?.priority === 'desk'
-                                    ? 'Estimating / Desk'
-                                    : 'General inbox'}{' '}
-                                · {lead.discoveredEmails.length} scraped
-                              </div>
-                              {duplicateInfo && (
-                                <div className="mt-1 font-mono text-[11px] text-amber-400">
-                                  Duplicate Inbox Alias (shared with {duplicateInfo.primaryDomain})
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="font-mono text-[11px] text-[#f59e0b]">
-                              No Email Found · click to add
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">
-                          <div className={activeCandidate?.mxValid ? 'text-emerald-400' : 'text-amber-400'}>
-                            {activeCandidate?.mxValid
-                              ? `MX Valid (${activeCandidate.mxHost || 'DNS'})`
-                              : 'MX Unverified'}
-                          </div>
-                          <div className="mt-0.5 text-[#9aa3b2]">
-                            {lead.pagesCrawled.length} pages ·{' '}
-                            <span
-                              className={
-                                lead.crawlMode === 'blocked' ? 'text-amber-400' : 'text-[#9aa3b2]'
-                              }
-                            >
-                              {lead.crawlMode === 'live'
-                                ? 'Live HTTP'
-                                : 'HTTP Blocked (MX Checked)'}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-[#9aa3b2]">
-                          {lead.leadershipNames.length > 0
-                            ? lead.leadershipNames.slice(0, 2).join(', ')
-                            : '—'}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px]">
-                          <span
-                            className={
-                              lead.status === 'approved'
-                                ? 'text-emerald-400'
-                                : lead.status === 'pending_review'
-                                  ? 'text-[#f59e0b]'
-                                  : lead.status === 'rejected'
-                                    ? 'text-red-400'
-                                    : 'text-[#9aa3b2]'
-                            }
+                          <td
+                            className="px-6 py-3.5"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            {lead.status.replace('_', ' ')}
-                          </span>
-                        </td>
-                        <td
-                          className="px-4 py-3 text-right"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteLead(lead.id)}
-                            aria-label={`Delete ${lead.domain}`}
-                            className="p-1.5 text-[#697386] transition-colors hover:text-red-400"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-
-                      {isExpanded && (
-                        <tr className="bg-[#0d0f12]">
-                          <td colSpan={7} className="border-t border-[#232832] px-5 py-5">
-                            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                              {/* All Discovered Emails & Primary Selector */}
-                              <div className="space-y-3 lg:col-span-7">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <h4 className="font-mono text-xs font-semibold text-[#e6e9ef]">
-                                    All Email Candidates ({lead.discoveredEmails.length})
-                                  </h4>
-                                  <span className="font-mono text-[11px] text-[#9aa3b2]">
-                                    Primary: <span className="text-[#f59e0b]">{activeEmail || 'None'}</span>
-                                  </span>
-                                </div>
-
-                                {lead.discoveredEmails.length > 0 ? (
-                                  <div className="max-h-64 divide-y divide-[#232832] overflow-y-auto border border-[#232832] bg-[#13161b]">
-                                    {lead.discoveredEmails.map((cand, idx) => {
-                                      const isSelectedPrimary =
-                                        cand.email.toLowerCase() === activeEmail.toLowerCase();
-                                      return (
-                                        <div
-                                          key={`${cand.email}-${idx}`}
-                                          className={`flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs ${
-                                            isSelectedPrimary ? 'bg-[#171b21]' : ''
-                                          }`}
-                                        >
-                                          <div className="min-w-0 flex-1">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                              <span className="font-mono text-[#e6e9ef]">
-                                                {cand.email}
-                                              </span>
-                                              {cand.source === 'manual_custom' && (
-                                                <span className="border border-[#38bdf8]/40 bg-[#0d1822] px-1.5 py-0.5 font-mono text-[10px] text-[#38bdf8]">
-                                                  Manual Entry
-                                                </span>
-                                              )}
-                                            </div>
-                                            <div className="mt-0.5 font-mono text-[11px] text-[#9aa3b2]">
-                                              {cand.priority} · src: {cand.source} ·{' '}
-                                              <span
-                                                className={
-                                                  cand.mxValid ? 'text-emerald-400' : 'text-amber-400'
-                                                }
-                                              >
-                                                {cand.mxValid
-                                                  ? `MX OK (${cand.mxHost || 'DNS'})`
-                                                  : 'MX unverified'}
-                                              </span>
-                                            </div>
-                                          </div>
-
-                                          <button
-                                            type="button"
-                                            disabled={savingLeadId === lead.id || isSelectedPrimary}
-                                            onClick={() =>
-                                              handlePatchLead(
-                                                lead.id,
-                                                { recommendedEmail: cand.email },
-                                                `Primary contact email set to ${cand.email}`
-                                              )
-                                            }
-                                            className={`px-2.5 py-1 font-mono text-[11px] transition-colors whitespace-nowrap ${
-                                              isSelectedPrimary
-                                                ? 'border border-[#f59e0b] bg-[#1a150b] text-[#f59e0b]'
-                                                : 'border border-[#323947] bg-[#0d0f12] text-[#e6e9ef] hover:border-[#38bdf8] hover:text-[#38bdf8]'
-                                            }`}
-                                          >
-                                            {isSelectedPrimary ? 'Primary Active' : 'Set Primary'}
-                                          </button>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.includes(lead.id)}
+                                onChange={() => toggleSelect(lead.id)}
+                                aria-label={`Select ${lead.domain}`}
+                                className="h-4 w-4 rounded accent-indigo-600"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandLead(lead)}
+                                aria-label={`Expand ${lead.companyName || lead.domain}`}
+                                className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown className="h-4 w-4 text-indigo-600" />
                                 ) : (
-                                  <div className="border border-[#232832] bg-[#13161b] px-3.5 py-4 text-xs text-[#9aa3b2]">
-                                    No email candidates discovered automatically. Add a custom contact email below.
-                                  </div>
+                                  <ChevronRight className="h-4 w-4" />
                                 )}
-
-                                {/* Custom Email Entry */}
-                                <form
-                                  onSubmit={(e) => {
-                                    e.preventDefault();
-                                    const cleaned = customEmailInput.trim().toLowerCase();
-                                    if (!cleaned || !cleaned.includes('@')) return;
-                                    handlePatchLead(
-                                      lead.id,
-                                      { recommendedEmail: cleaned },
-                                      `Added custom email ${cleaned} as primary contact.`
-                                    );
-                                    setCustomEmailInput('');
-                                  }}
-                                  className="flex flex-wrap gap-2"
-                                >
-                                  <input
-                                    type="email"
-                                    value={customEmailInput}
-                                    onChange={(e) => setCustomEmailInput(e.target.value)}
-                                    placeholder={`Enter custom email (e.g. name@${lead.domain})`}
-                                    className="min-w-[220px] flex-1 border border-[#232832] bg-[#13161b] px-3 py-2 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#38bdf8] focus:outline-none"
-                                  />
-                                  <button
-                                    type="submit"
-                                    disabled={savingLeadId === lead.id || !customEmailInput.includes('@')}
-                                    className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-2 text-xs font-medium text-[#38bdf8] hover:border-[#38bdf8] disabled:opacity-50 whitespace-nowrap"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" />
-                                    Set Custom Email
-                                  </button>
-                                </form>
-                              </div>
-
-                              {/* Inline Contact Editor & Re-crawl Inspector */}
-                              <div className="space-y-4 border border-[#232832] bg-[#13161b] p-4 lg:col-span-5">
-                                <div className="flex items-center justify-between border-b border-[#232832] pb-2.5">
-                                  <h4 className="font-mono text-xs font-semibold text-[#e6e9ef]">
-                                    Inline Target & Contact Editor
-                                  </h4>
-                                  <button
-                                    type="button"
-                                    disabled={recrawlingId === lead.id}
-                                    onClick={() => handleRecrawlLead(lead)}
-                                    className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-2.5 py-1 text-[11px] font-medium text-[#38bdf8] hover:border-[#38bdf8] disabled:opacity-50 whitespace-nowrap"
-                                  >
-                                    {recrawlingId === lead.id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <RefreshCw className="h-3 w-3" />
-                                    )}
-                                    {recrawlingId === lead.id ? 'Re-crawling...' : 'Re-crawl Domain'}
-                                  </button>
-                                </div>
-
-                                <div className="space-y-3">
-                                  <div>
-                                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                                      Company Name
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={editCompanyName}
-                                      onChange={(e) => setEditCompanyName(e.target.value)}
-                                      className="mt-1 w-full border border-[#232832] bg-[#0d0f12] px-3 py-1.5 text-xs text-[#e6e9ef] focus:border-[#f59e0b] focus:outline-none"
-                                    />
-                                  </div>
-
-                                  <div>
-                                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                                      Primary Contact Name
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={editContactName}
-                                      onChange={(e) => setEditContactName(e.target.value)}
-                                      className="mt-1 w-full border border-[#232832] bg-[#0d0f12] px-3 py-1.5 text-xs text-[#e6e9ef] focus:border-[#f59e0b] focus:outline-none"
-                                    />
-                                    {lead.leadershipNames.length > 0 && (
-                                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                        {lead.leadershipNames.map((person, idx) => (
-                                          <button
-                                            key={`${person}-${idx}`}
-                                            type="button"
-                                            onClick={() => setEditContactName(person)}
-                                            className="border border-[#232832] bg-[#0d0f12] px-2 py-0.5 text-[11px] text-[#9aa3b2] hover:border-[#38bdf8] hover:text-[#38bdf8]"
-                                          >
-                                            Use {person}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  <div>
-                                    <label className="block text-[11px] font-medium text-[#9aa3b2]">
-                                      Industry / Specialty
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={editTradeSpecialty}
-                                      onChange={(e) => setEditTradeSpecialty(e.target.value)}
-                                      placeholder="e.g., Commercial Plumbers, HVAC Contractors"
-                                      className="mt-1 w-full border border-[#232832] bg-[#0d0f12] px-3 py-1.5 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-                                    />
-                                  </div>
-
-                                  <button
-                                    type="button"
-                                    disabled={savingLeadId === lead.id}
-                                    onClick={() =>
-                                      handlePatchLead(
-                                        lead.id,
-                                        {
-                                          companyName: editCompanyName.trim() || lead.domain,
-                                          primaryContactName:
-                                            editContactName.trim() || 'Primary Contact',
-                                          tradeSpecialty: editTradeSpecialty.trim(),
-                                        },
-                                        `Saved contact details for ${lead.domain}.`
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1.5 bg-[#f59e0b] px-3.5 py-1.5 text-xs font-semibold text-[#0d0f12] hover:bg-[#fbbf24] disabled:opacity-50"
-                                  >
-                                    <Save className="h-3.5 w-3.5" />
-                                    Save Contact Details
-                                  </button>
-                                </div>
-
-                                <div className="space-y-1.5 border-t border-[#232832] pt-3 font-mono text-[11px] text-[#9aa3b2]">
-                                  {lead.crawlNote && (
-                                    <div className="text-amber-300">Note: {lead.crawlNote}</div>
-                                  )}
-                                  <div>
-                                    Phones: {lead.phones.length > 0 ? lead.phones.join(' · ') : 'None found'}
-                                  </div>
-                                  <div>
-                                    Crawled URLs ({lead.pagesCrawled.length}):
-                                    {lead.pagesCrawled.length > 0 ? (
-                                      <ul className="mt-1 space-y-0.5 text-[#697386]">
-                                        {Array.from(new Set(lead.pagesCrawled)).map((u, idx) => (
-                                          <li key={`${u}-${idx}`} className="truncate">
-                                            {u}
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    ) : (
-                                      ' None (HTTP blocked or unreachable)'
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
+                              </button>
                             </div>
                           </td>
+
+                          <td className="px-4 py-3.5">
+                            <div className="font-semibold text-slate-900">
+                              {lead.companyName || lead.domain}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                              <a
+                                href={`https://${lead.domain}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"
+                              >
+                                {lead.domain}
+                                <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                              </a>
+                              {lead.tradeSpecialty ? (
+                                <span className="text-slate-500">· {lead.tradeSpecialty}</span>
+                              ) : null}
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-3.5">
+                            {activeEmail ? (
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm text-slate-800">{activeEmail}</span>
+                                  {activeCandidate?.mxValid && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                      Verified
+                                    </span>
+                                  )}
+                                </div>
+                                {duplicateInfo && (
+                                  <div className="text-xs text-amber-700">
+                                    Shared with {duplicateInfo.primaryDomain}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                                No email found · Add
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusBadge.classes}`}
+                            >
+                              {statusBadge.label}
+                            </span>
+                          </td>
+
+                          <td
+                            className="px-6 py-3.5 text-right"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteLead(lead.id)}
+                              aria-label={`Remove ${lead.domain}`}
+                              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </td>
                         </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
+
+                        {isExpanded && (
+                          <tr className="bg-slate-50/80">
+                            <td colSpan={5} className="border-t border-slate-200/70 p-6">
+                              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                                {/* Contact Emails */}
+                                <div className="space-y-3 lg:col-span-7">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h4 className="text-sm font-semibold text-slate-900">
+                                      Contact Emails
+                                    </h4>
+                                    {activeEmail && (
+                                      <span className="text-xs text-slate-500">
+                                        Sending to: <strong className="text-slate-800">{activeEmail}</strong>
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {lead.discoveredEmails.length > 0 ? (
+                                    <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+                                      {lead.discoveredEmails.map((cand, idx) => {
+                                        const isSelectedPrimary =
+                                          cand.email.toLowerCase() === activeEmail.toLowerCase();
+                                        return (
+                                          <div
+                                            key={`${cand.email}-${idx}`}
+                                            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+                                              isSelectedPrimary
+                                                ? 'border-indigo-200 bg-indigo-50/60'
+                                                : 'border-slate-200 bg-white'
+                                            }`}
+                                          >
+                                            <div className="min-w-0 flex-1">
+                                              <div className="flex flex-wrap items-center gap-2">
+                                                <span className="font-medium text-slate-900">
+                                                  {cand.email}
+                                                </span>
+                                                {cand.mxValid && (
+                                                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                                                    Verified
+                                                  </span>
+                                                )}
+                                                {cand.source === 'manual_custom' && (
+                                                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                                                    Added by you
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+
+                                            <button
+                                              type="button"
+                                              disabled={savingLeadId === lead.id || isSelectedPrimary}
+                                              onClick={() =>
+                                                handlePatchLead(
+                                                  lead.id,
+                                                  { recommendedEmail: cand.email },
+                                                  `Contact email updated to ${cand.email}.`
+                                                )
+                                              }
+                                              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                                                isSelectedPrimary
+                                                  ? 'bg-indigo-600 text-white'
+                                                  : 'border border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700'
+                                              }`}
+                                            >
+                                              {isSelectedPrimary ? 'Selected' : 'Use this'}
+                                            </button>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <div className="rounded-xl border border-slate-200 bg-white px-4 py-4 text-sm text-slate-600">
+                                      No email addresses were found on their website. You can add one below.
+                                    </div>
+                                  )}
+
+                                  {/* Add an Email Address */}
+                                  <form
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      const cleaned = customEmailInput.trim().toLowerCase();
+                                      if (!cleaned || !cleaned.includes('@')) return;
+                                      handlePatchLead(
+                                        lead.id,
+                                        { recommendedEmail: cleaned },
+                                        `Added ${cleaned} as the contact email.`
+                                      );
+                                      setCustomEmailInput('');
+                                    }}
+                                    className="flex flex-wrap gap-2 pt-1"
+                                  >
+                                    <input
+                                      type="email"
+                                      value={customEmailInput}
+                                      onChange={(e) => setCustomEmailInput(e.target.value)}
+                                      placeholder={`Add an email address (e.g. name@${lead.domain})`}
+                                      className="min-w-[220px] flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                                    />
+                                    <button
+                                      type="submit"
+                                      disabled={savingLeadId === lead.id || !customEmailInput.includes('@')}
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                                    >
+                                      <Plus className="h-4 w-4 text-indigo-600" />
+                                      Add
+                                    </button>
+                                  </form>
+                                </div>
+
+                                {/* Business & Contact Info */}
+                                <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5">
+                                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                                    <h4 className="text-sm font-semibold text-slate-900">
+                                      Business &amp; Contact Info
+                                    </h4>
+                                    <button
+                                      type="button"
+                                      disabled={recrawlingId === lead.id}
+                                      onClick={() => handleRecrawlLead(lead)}
+                                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 disabled:opacity-50 whitespace-nowrap"
+                                    >
+                                      {recrawlingId === lead.id ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      ) : (
+                                        <RefreshCw className="h-3.5 w-3.5" />
+                                      )}
+                                      {recrawlingId === lead.id ? 'Refreshing...' : 'Refresh website'}
+                                    </button>
+                                  </div>
+
+                                  <div className="space-y-3">
+                                    <div>
+                                      <label className="block text-xs font-medium text-slate-600">
+                                        Business Name
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={editCompanyName}
+                                        onChange={(e) => setEditCompanyName(e.target.value)}
+                                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-xs font-medium text-slate-600">
+                                        Contact Person
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={editContactName}
+                                        onChange={(e) => setEditContactName(e.target.value)}
+                                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                                      />
+                                      {lead.leadershipNames.length > 0 && (
+                                        <div className="mt-2 flex flex-wrap gap-1.5">
+                                          {lead.leadershipNames.map((person, idx) => (
+                                            <button
+                                              key={`${person}-${idx}`}
+                                              type="button"
+                                              onClick={() => setEditContactName(person)}
+                                              className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                                            >
+                                              Use {person}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-xs font-medium text-slate-600">
+                                        Industry / Type
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={editTradeSpecialty}
+                                        onChange={(e) => setEditTradeSpecialty(e.target.value)}
+                                        placeholder="e.g., Commercial Plumbers"
+                                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                                      />
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      disabled={savingLeadId === lead.id}
+                                      onClick={() =>
+                                        handlePatchLead(
+                                          lead.id,
+                                          {
+                                            companyName: editCompanyName.trim() || lead.domain,
+                                            primaryContactName:
+                                              editContactName.trim() || 'Primary Contact',
+                                            tradeSpecialty: editTradeSpecialty.trim(),
+                                          },
+                                          `Saved details for ${lead.domain}.`
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+                                    >
+                                      <Check className="h-3.5 w-3.5" />
+                                      Save Changes
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Collapsible Technical Details (Closed by Default) */}
+                              <div className="mt-4 border-t border-slate-200/80 pt-3">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTechDetailsOpenByLeadId((prev) => ({
+                                      ...prev,
+                                      [lead.id]: !prev[lead.id],
+                                    }))
+                                  }
+                                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+                                >
+                                  {techOpen ? (
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                  )}
+                                  Technical details
+                                </button>
+
+                                {techOpen && (
+                                  <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-white p-4 font-mono text-xs text-slate-600">
+                                    {lead.crawlNote && (
+                                      <div className="text-amber-700">Note: {lead.crawlNote}</div>
+                                    )}
+                                    <div>
+                                      Phones:{' '}
+                                      {lead.phones.length > 0 ? lead.phones.join(' · ') : 'None found'}
+                                    </div>
+                                    <div>
+                                      Scan mode:{' '}
+                                      {lead.crawlMode === 'live'
+                                        ? 'Live HTTP'
+                                        : 'HTTP Blocked (MX Checked)'}
+                                    </div>
+                                    {lead.discoveredEmails.length > 0 && (
+                                      <div>
+                                        Email sources &amp; MX:
+                                        <ul className="mt-1 space-y-0.5 text-slate-500">
+                                          {lead.discoveredEmails.map((cand, idx) => (
+                                            <li key={`tech-${cand.email}-${idx}`}>
+                                              {cand.email} — {cand.priority} · src: {cand.source} ·{' '}
+                                              {cand.mxValid
+                                                ? `MX OK (${cand.mxHost || 'DNS'})`
+                                                : 'MX unverified'}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                    )}
+                                    <div>
+                                      Pages scanned ({lead.pagesCrawled.length}):
+                                      {lead.pagesCrawled.length > 0 ? (
+                                        <ul className="mt-1 space-y-0.5 text-slate-500">
+                                          {Array.from(new Set(lead.pagesCrawled)).map((u, idx) => (
+                                            <li key={`${u}-${idx}`} className="truncate">
+                                              {u}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      ) : (
+                                        ' None'
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </section>

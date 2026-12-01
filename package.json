@@ -1,7 +1,7 @@
 {
   "name": "civiclead",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local-first, open-source B2B target crawler, three-mode workflow enrichment engine, and human-in-the-loop plain-text Gmail draft staging studio.",
   "type": "module",
   "license": "MIT",

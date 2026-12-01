@@ -72,94 +72,105 @@ export function ExportBatchModal({ open, onClose }: ExportBatchModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-batch-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col border border-[#323947] bg-[#13161b]">
-        <div className="flex items-center justify-between border-b border-[#232832] px-6 py-4">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
           <div>
-            <h2 id="export-batch-title" className="text-base font-semibold text-[#e6e9ef]">
-              Export Outreach Batch
+            <h2 id="export-batch-title" className="text-lg font-semibold text-slate-900">
+              Export Leads &amp; Drafts
             </h2>
-            <p className="mt-0.5 text-xs text-[#9aa3b2]">
-              Download your enriched contacts and plain-text email drafts as CSV, JSON, or Plain Text (.txt).
+            <p className="mt-1 text-sm text-slate-600">
+              Download your contacts and email drafts to use in spreadsheets or other tools.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="border border-[#232832] p-2 text-[#9aa3b2] transition-colors hover:border-[#323947] hover:text-[#e6e9ef]"
+            className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             aria-label="Close export modal"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#232832] bg-[#0d0f12] px-6 py-3">
-          <div className="flex items-center gap-1 border border-[#232832] bg-[#13161b] p-0.5">
+        {/* Format Tabs & Scope */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 bg-slate-50/70 px-6 py-3.5">
+          <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white p-1">
             <button
               type="button"
               onClick={() => setActiveTab('csv')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
-                activeTab === 'csv' ? 'bg-[#171b21] text-[#f59e0b]' : 'text-[#9aa3b2] hover:text-[#e6e9ef]'
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-all ${
+                activeTab === 'csv'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              Export CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('json')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
-                activeTab === 'json' ? 'bg-[#171b21] text-[#38bdf8]' : 'text-[#9aa3b2] hover:text-[#e6e9ef]'
-              }`}
-            >
-              <FileJson className="h-3.5 w-3.5" />
-              Export JSON
+              Spreadsheet (.csv)
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('txt')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
-                activeTab === 'txt' ? 'bg-[#171b21] text-emerald-400' : 'text-[#9aa3b2] hover:text-[#e6e9ef]'
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-all ${
+                activeTab === 'txt'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <FileText className="h-3.5 w-3.5" />
               Plain Text (.txt)
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('json')}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-all ${
+                activeTab === 'json'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileJson className="h-3.5 w-3.5" />
+              JSON (Technical)
+            </button>
           </div>
 
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-xs text-[#9aa3b2]">
-              <span>Scope:</span>
-              <select
-                value={scope}
-                onChange={(e) => setScope(e.target.value as 'enriched' | 'approved' | 'all')}
-                className="border border-[#232832] bg-[#13161b] px-2.5 py-1.5 text-xs text-[#e6e9ef] focus:border-[#f59e0b] focus:outline-none"
-              >
-                <option value="enriched">All Enriched Leads</option>
-                <option value="approved">Staged &amp; Handed Off Only</option>
-                <option value="all">All Leads (Including Unenriched)</option>
-              </select>
-            </label>
-          </div>
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+            <span>Include:</span>
+            <select
+              value={scope}
+              onChange={(e) => setScope(e.target.value as 'enriched' | 'approved' | 'all')}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="enriched">Leads with drafts</option>
+              <option value="approved">Sent &amp; saved drafts only</option>
+              <option value="all">All leads</option>
+            </select>
+          </label>
         </div>
 
+        {/* Preview & Actions */}
         <div className="flex-1 overflow-y-auto p-6">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-xs text-[#9aa3b2] tabular-nums">
+            <span className="text-xs font-medium text-slate-500 tabular-nums">
               {currentFilename} · {payload.count} {payload.count === 1 ? 'record' : 'records'}
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-1.5 text-xs font-medium text-[#e6e9ef] hover:border-[#f59e0b] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap"
               >
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-slate-500" />
+                )}
+                {copied ? 'Copied!' : 'Copy'}
               </button>
               <button
                 type="button"
@@ -174,7 +185,7 @@ export function ExportBatchModal({ open, onClose }: ExportBatchModalProps) {
                         : 'text/plain'
                   )
                 }
-                className="inline-flex items-center gap-1.5 bg-[#f59e0b] px-3 py-1.5 text-xs font-semibold text-[#0d0f12] hover:bg-[#fbbf24] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" />
                 Download {currentFilename}
@@ -183,9 +194,9 @@ export function ExportBatchModal({ open, onClose }: ExportBatchModalProps) {
           </div>
 
           {loading ? (
-            <div className="h-80 animate-pulse border border-[#232832] bg-[#0d0f12]" />
+            <div className="h-72 animate-pulse rounded-xl border border-slate-200 bg-slate-50" />
           ) : (
-            <pre className="max-h-[420px] overflow-auto border border-[#232832] bg-[#0d0f12] p-4 font-mono text-xs leading-relaxed text-[#cbd5e1]">
+            <pre className="max-h-[380px] overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-700">
               {currentContent}
             </pre>
           )}

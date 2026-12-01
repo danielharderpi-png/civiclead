@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Download, FilePlus2, Save, Upload, Zap } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FilePlus2,
+  Save,
+  SlidersHorizontal,
+  Upload,
+} from 'lucide-react';
 import {
   BLANK_PRODUCT_PROFILE,
   normalizeProductProfile,
@@ -25,6 +35,7 @@ export function ProductProfileView({
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const importRef = useRef<HTMLInputElement | null>(null);
   const promoBenefitRef = useRef<HTMLInputElement | null>(null);
 
@@ -43,7 +54,7 @@ export function ProductProfileView({
     setFormError(null);
     if (form.promoCode.trim() && !form.promoBenefit.trim()) {
       setFormError(
-        'Please enter the Exact Meaning of your Promo Code (Promo Benefit) so AI never guesses its terms.'
+        'Please describe what your Promo Code gives so emails explain it accurately.'
       );
       promoBenefitRef.current?.focus();
       return;
@@ -55,7 +66,7 @@ export function ProductProfileView({
         .map((t) => t.trim())
         .filter(Boolean);
       await onSaveProfile({ ...form, targetTrades: parsedTrades });
-      showTempNotice('Saved profile to SQLite');
+      showTempNotice('Saved!');
     } finally {
       setSaving(false);
     }
@@ -66,7 +77,7 @@ export function ProductProfileView({
     setForm(BLANK_PRODUCT_PROFILE);
     setTradesInput('');
     await onSaveProfile(BLANK_PRODUCT_PROFILE);
-    showTempNotice('Reset to blank business template');
+    showTempNotice('Cleared!');
   };
 
   const handleExportProfileJson = () => {
@@ -94,328 +105,333 @@ export function ProductProfileView({
       setForm(merged);
       setTradesInput(merged.targetTrades.join(', '));
       await onSaveProfile(merged);
-      showTempNotice('Imported profile JSON');
+      showTempNotice('Imported!');
     } catch {
-      setFormError('Invalid profile JSON file.');
+      setFormError('That file does not look like a valid profile backup.');
     }
   };
 
+  const activeAiSummary =
+    settings.extractionMode === 'manual_batch'
+      ? 'Copy & Paste with ChatGPT / Claude (Free)'
+      : settings.extractionMode === 'local_llm'
+        ? `Local AI (${settings.localConfig.modelId.trim() || 'Not configured yet'})`
+        : `Connected AI (${settings.externalConfig.modelId.trim() || 'Not configured yet'})`;
+
   return (
-    <form onSubmit={handleSave} className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border border-[#232832] bg-[#13161b] px-5 py-4">
+    <form onSubmit={handleSave} className="mx-auto max-w-3xl space-y-6 px-6 py-8">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-[#e6e9ef]">
-            Product Profile
-          </h2>
-          <p className="mt-0.5 text-xs text-[#9aa3b2]">
-            Outreach copy, target industries, promo terms, and sender headers load from this configuration.
+          <h1 className="text-xl font-semibold text-slate-900">My Business</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Tell CivicLead who you are and what you offer so every email sounds like it came from you.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={importRef}
-            type="file"
-            accept=".json"
-            className="hidden"
-            onChange={(e) => {
-              handleImportProfileJson(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            onClick={handleResetBlank}
-            className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-2 text-xs font-medium text-[#e6e9ef] hover:border-[#f59e0b] whitespace-nowrap"
-          >
-            <FilePlus2 className="h-3.5 w-3.5" />
-            Reset to Blank Template
-          </button>
-          <button
-            type="button"
-            onClick={() => importRef.current?.click()}
-            className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-2 text-xs font-medium text-[#9aa3b2] hover:text-[#e6e9ef] whitespace-nowrap"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Import JSON
-          </button>
-          <button
-            type="button"
-            onClick={handleExportProfileJson}
-            className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-2 text-xs font-medium text-[#9aa3b2] hover:text-[#e6e9ef] whitespace-nowrap"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export JSON
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 bg-[#f59e0b] px-4 py-2 text-xs font-semibold text-[#0d0f12] hover:bg-[#fbbf24] disabled:opacity-50 whitespace-nowrap"
-          >
-            {notice ? <Check className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
-            {notice || (saving ? 'Saving...' : 'Save Profile')}
-          </button>
-        </div>
+        <button
+          type="submit"
+          disabled={saving}
+          className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium text-white shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap ${
+            notice
+              ? 'bg-emerald-600 hover:bg-emerald-700'
+              : 'bg-indigo-600 hover:bg-indigo-700'
+          }`}
+        >
+          {notice ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+          {notice || (saving ? 'Saving...' : 'Save Changes')}
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Business & Offer Details */}
-        <section className="space-y-4 border border-[#232832] bg-[#13161b] p-5 lg:col-span-7">
-          <h3 className="border-b border-[#232832] pb-2.5 text-sm font-semibold text-[#e6e9ef]">
-            Business &amp; Offer Details
-          </h3>
+      {(!form.businessName.trim() || !form.senderName.trim()) && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-medium text-indigo-900">
+          <AlertCircle className="h-4 w-4 shrink-0 text-indigo-600" />
+          <span>Enter your business name and your name below so we can personalize your emails.</span>
+        </div>
+      )}
 
-          {(!form.businessName.trim() || !form.senderName.trim()) && (
-            <div className="border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-2 text-xs font-medium text-[#f59e0b]">
-              Enter your business and sender name to personalize outreach.
-            </div>
-          )}
+      {formError && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+          <span>{formError}</span>
+        </div>
+      )}
 
-          {formError && (
-            <div className="border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-300">
-              {formError}
-            </div>
-          )}
+      {/* Card 1: Essential Details */}
+      <section className="space-y-5 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+        <div className="border-b border-slate-100 pb-3">
+          <h2 className="text-base font-semibold text-slate-900">Essential Details</h2>
+        </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="block text-xs">
-              <span className="font-medium text-[#9aa3b2]">Business or Product Name *</span>
-              <input
-                type="text"
-                value={form.businessName}
-                placeholder="e.g., Acme Industrial Supply"
-                onChange={(e) => setForm({ ...form, businessName: e.target.value })}
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs">
-              <span className="font-medium text-[#9aa3b2]">Official Website URL</span>
-              <input
-                type="text"
-                value={form.websiteUrl}
-                placeholder="e.g., https://acmeindustrial.com"
-                onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })}
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 font-mono text-xs text-[#38bdf8] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
-            </label>
-          </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-sm font-medium text-slate-700">
+              Business or Product Name <span className="text-indigo-600">*</span>
+            </span>
+            <input
+              type="text"
+              value={form.businessName}
+              placeholder="e.g., Acme Supply Co."
+              onChange={(e) => setForm({ ...form, businessName: e.target.value })}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+            />
+          </label>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="block text-xs">
-              <span className="font-medium text-[#9aa3b2]">Sender Full Name & Title *</span>
-              <input
-                type="text"
-                value={form.senderName}
-                placeholder="e.g., Jordan Taylor, Founder"
-                onChange={(e) => setForm({ ...form, senderName: e.target.value })}
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs">
-              <span className="font-medium text-[#9aa3b2]">Sender Email (optional, for RFC/CSV)</span>
-              <input
-                type="email"
-                value={form.senderEmail}
-                placeholder="e.g., jordan@acmeindustrial.com"
-                onChange={(e) => setForm({ ...form, senderEmail: e.target.value })}
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 font-mono text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
-            </label>
-          </div>
+          <label className="block">
+            <span className="text-sm font-medium text-slate-700">Website</span>
+            <input
+              type="text"
+              value={form.websiteUrl}
+              placeholder="e.g., https://acmesupply.com"
+              onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+            />
+          </label>
+        </div>
 
-          <label className="block text-xs">
-            <span className="font-medium text-[#9aa3b2]">
-              Local / Credibility Context (optional)
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-sm font-medium text-slate-700">
+              Your Name &amp; Title <span className="text-indigo-600">*</span>
+            </span>
+            <input
+              type="text"
+              value={form.senderName}
+              placeholder="e.g., Jordan Taylor, Founder"
+              onChange={(e) => setForm({ ...form, senderName: e.target.value })}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+            />
+          </label>
+
+          <label className="block">
+            <span className="text-sm font-medium text-slate-700">
+              Short Credibility Line <span className="font-normal text-slate-400">(optional)</span>
             </span>
             <input
               type="text"
               value={form.senderContext}
-              placeholder="e.g., Local family-owned supplier or Independent software developer"
+              placeholder="e.g., Local family-owned supplier"
               onChange={(e) => setForm({ ...form, senderContext: e.target.value })}
-              className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
             />
           </label>
+        </div>
 
-          <label className="block text-xs">
-            <span className="font-medium text-[#9aa3b2]">
-              Core Value Proposition / What Problem You Solve
-            </span>
-            <textarea
-              rows={3}
-              value={form.valueProp}
-              placeholder="Describe what your product or service does and who benefits in 1-2 sentences..."
-              onChange={(e) => setForm({ ...form, valueProp: e.target.value })}
-              className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] p-3 text-xs leading-relaxed text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-            />
-          </label>
+        <label className="block">
+          <span className="text-sm font-medium text-slate-700">What do you offer?</span>
+          <textarea
+            rows={3}
+            value={form.valueProp}
+            placeholder="Describe what your product or service does and who it helps in 1-2 plain sentences..."
+            onChange={(e) => setForm({ ...form, valueProp: e.target.value })}
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-3.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+          />
+        </label>
 
-          <label className="block text-xs">
-            <span className="font-medium text-[#9aa3b2]">
-              Target Industries / Customer Types (comma-separated)
-            </span>
-            <textarea
-              rows={2}
-              value={tradesInput}
-              placeholder="e.g., Commercial Plumbers, HVAC Contractors"
-              onChange={(e) => setTradesInput(e.target.value)}
-              className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] p-3 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-            />
-          </label>
+        <label className="block">
+          <span className="text-sm font-medium text-slate-700">Ideal Customer Types</span>
+          <input
+            type="text"
+            value={tradesInput}
+            placeholder="e.g., Commercial Plumbers, HVAC Contractors, Roofers"
+            onChange={(e) => setTradesInput(e.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+          />
+          <span className="mt-1.5 block text-xs text-slate-500">
+            Separate with commas. These appear as one-click search suggestions on Find Leads.
+          </span>
+        </label>
+      </section>
 
-          <label className="block text-xs">
-            <span className="font-medium text-[#9aa3b2]">
-              Primary Offer or Trial Terms (optional)
-            </span>
+      {/* Card 2: Offer & Closing Line (Optional) */}
+      <section className="space-y-5 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+        <div className="border-b border-slate-100 pb-3">
+          <h2 className="text-base font-semibold text-slate-900">
+            Offer &amp; Closing Line <span className="text-sm font-normal text-slate-400">(optional)</span>
+          </h2>
+        </div>
+
+        <label className="block">
+          <span className="text-sm font-medium text-slate-700">Primary Offer or Free Trial</span>
+          <input
+            type="text"
+            value={form.standardOffer}
+            placeholder="e.g., 14-day free trial, Free on-site quote, or Sample kit"
+            onChange={(e) => setForm({ ...form, standardOffer: e.target.value })}
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+          />
+        </label>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <label className="block">
+            <span className="text-sm font-medium text-slate-700">Promo Code</span>
             <input
               type="text"
-              value={form.standardOffer}
-              placeholder="e.g., 14-day automatic free trial on signup, Free on-site quote, or No-obligation sample kit"
-              onChange={(e) => setForm({ ...form, standardOffer: e.target.value })}
-              className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
+              value={form.promoCode}
+              placeholder="Leave blank if none"
+              onChange={(e) => {
+                setForm({ ...form, promoCode: e.target.value });
+                if (!e.target.value.trim()) setFormError(null);
+              }}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
             />
           </label>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <label className="block text-xs">
-              <span className="font-medium text-[#9aa3b2]">Promo Code (optional)</span>
-              <input
-                type="text"
-                value={form.promoCode}
-                placeholder="Leave blank if none"
-                onChange={(e) => {
-                  setForm({ ...form, promoCode: e.target.value });
-                  if (!e.target.value.trim()) setFormError(null);
-                }}
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 font-mono text-xs text-[#f59e0b] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs sm:col-span-2">
-              <span className="font-medium text-[#9aa3b2]">
-                Exact Meaning of Promo Code {form.promoCode.trim() ? '*' : '(optional)'}
-              </span>
-              <input
-                ref={promoBenefitRef}
-                type="text"
-                value={form.promoBenefit}
-                placeholder="e.g., Unlocks 50% off the first paid month AFTER the 14-day trial"
-                onChange={(e) => {
-                  setForm({ ...form, promoBenefit: e.target.value });
-                  if (e.target.value.trim()) setFormError(null);
-                }}
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <label className="block text-xs">
-            <span className="font-medium text-[#9aa3b2]">
-              Specific Hook / Proof Point / Live Data Snippet to Mention (optional)
+          <label className="block sm:col-span-2">
+            <span className="text-sm font-medium text-slate-700">
+              What the Promo Code Gives{' '}
+              {form.promoCode.trim() ? <span className="text-indigo-600">*</span> : null}
             </span>
             <input
+              ref={promoBenefitRef}
               type="text"
-              value={form.valueSnippet}
-              placeholder="e.g., Spotted 3 recent expansion permits near their service area"
-              onChange={(e) => setForm({ ...form, valueSnippet: e.target.value })}
-              className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
+              value={form.promoBenefit}
+              placeholder="e.g., 50% off the first month after the trial"
+              onChange={(e) => {
+                setForm({ ...form, promoBenefit: e.target.value });
+                if (e.target.value.trim()) setFormError(null);
+              }}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
             />
           </label>
+        </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <label className="block text-xs sm:col-span-2">
-              <span className="font-medium text-[#9aa3b2]">Preferred Sign-off Question / CTA</span>
-              <input
-                type="text"
-                value={form.callToAction}
-                placeholder="e.g., Open to taking a look if I send over a sample?"
-                onChange={(e) => setForm({ ...form, callToAction: e.target.value })}
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 text-xs text-[#e6e9ef] placeholder:text-[#697386] focus:border-[#f59e0b] focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs">
-              <span className="font-medium text-[#9aa3b2]">Max Links / Email</span>
-              <input
-                type="number"
-                min={0}
-                max={3}
-                value={form.maxLinks}
-                onChange={(e) => setForm({ ...form, maxLinks: Number(e.target.value) || 0 })}
-                className="mt-1.5 w-full border border-[#232832] bg-[#0d0f12] px-3 py-2 font-mono text-xs text-[#e6e9ef] focus:border-[#f59e0b] focus:outline-none"
-              />
-            </label>
+        <label className="block">
+          <span className="text-sm font-medium text-slate-700">Helpful Proof Point or Note</span>
+          <input
+            type="text"
+            value={form.valueSnippet}
+            placeholder="e.g., Saves local teams an average of 6 hours a week"
+            onChange={(e) => setForm({ ...form, valueSnippet: e.target.value })}
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-sm font-medium text-slate-700">Closing Question</span>
+          <input
+            type="text"
+            value={form.callToAction}
+            placeholder="e.g., Open to taking a look if I send over a sample?"
+            onChange={(e) => setForm({ ...form, callToAction: e.target.value })}
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+          />
+        </label>
+      </section>
+
+      {/* Card 3: Collapsible Technical & Advanced Settings (Closed by Default) */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((v) => !v)}
+          aria-expanded={advancedOpen}
+          className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left transition-colors hover:bg-slate-50/80"
+        >
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Technical &amp; Advanced Settings
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Email headers, link limits, AI connection, and profile backup
+            </p>
           </div>
-        </section>
+          {advancedOpen ? (
+            <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
+          ) : (
+            <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
+          )}
+        </button>
 
-        {/* Active AI Engine */}
-        <section className="flex flex-col justify-between border border-[#232832] bg-[#13161b] p-5 lg:col-span-5">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-[#232832] pb-2.5">
-              <h3 className="text-sm font-semibold text-[#e6e9ef]">
-                Active AI Engine
-              </h3>
+        {advancedOpen && (
+          <div className="space-y-6 border-t border-slate-100 bg-slate-50/60 p-6">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <label className="block sm:col-span-2">
+                <span className="text-xs font-medium text-slate-600">
+                  Sender Email Address (optional, used in exports)
+                </span>
+                <input
+                  type="email"
+                  value={form.senderEmail}
+                  placeholder="e.g., jordan@acmesupply.com"
+                  onChange={(e) => setForm({ ...form, senderEmail: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                />
+              </label>
+
+              <label className="block">
+                <span className="text-xs font-medium text-slate-600">Max Links per Email</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={3}
+                  value={form.maxLinks}
+                  onChange={(e) => setForm({ ...form, maxLinks: Number(e.target.value) || 0 })}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4">
+              <div>
+                <div className="text-xs font-medium text-slate-500">AI Writing Connection</div>
+                <div className="mt-0.5 text-sm font-semibold text-slate-900">{activeAiSummary}</div>
+              </div>
               <button
                 type="button"
                 onClick={onOpenEngineSetup}
-                className="inline-flex items-center gap-1.5 border border-[#323947] bg-[#171b21] px-3 py-1.5 text-xs font-medium text-[#f59e0b] hover:border-[#f59e0b] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap"
               >
-                <Zap className="h-3.5 w-3.5" />
-                Configure AI Engine
+                <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
+                Open AI Settings
               </button>
             </div>
 
-            <div className="grid grid-cols-[130px_1fr] gap-y-2.5 border border-[#232832] bg-[#0d0f12] p-4 font-mono text-xs">
-              <span className="text-[#697386]">Storage File:</span>
-              <span className="text-[#e6e9ef]">SQLite + user-settings.json</span>
-
-              <span className="text-[#697386]">Active Mode:</span>
-              <span className="text-[#f59e0b]">
-                {settings.extractionMode === 'manual_batch'
-                  ? 'Manual Batch ($0.00)'
-                  : settings.extractionMode === 'local_llm'
-                    ? 'Local LLM ($0.00)'
-                    : 'External API (BYO Key)'}
-              </span>
-
-              {settings.extractionMode === 'local_llm' && (
-                <>
-                  <span className="text-[#697386]">Base URL:</span>
-                  <span className="truncate text-[#38bdf8]">
-                    {settings.localConfig.baseUrl || 'Not configured'}
-                  </span>
-                  <span className="text-[#697386]">Model ID:</span>
-                  <span className="text-[#e6e9ef]">
-                    {settings.localConfig.modelId || 'Not configured'}
-                  </span>
-                </>
-              )}
-
-              {settings.extractionMode === 'external_api' && (
-                <>
-                  <span className="text-[#697386]">Base URL:</span>
-                  <span className="truncate text-[#38bdf8]">
-                    {settings.externalConfig.baseUrl || 'Not configured'}
-                  </span>
-                  <span className="text-[#697386]">Model ID:</span>
-                  <span className="text-[#e6e9ef]">
-                    {settings.externalConfig.modelId || 'Not configured'}
-                  </span>
-                  <span className="text-[#697386]">API Key:</span>
-                  <span className={settings.externalConfig.apiKey ? 'text-emerald-400' : 'text-amber-300'}>
-                    {settings.externalConfig.apiKey ? 'Configured (Masked)' : 'Not configured'}
-                  </span>
-                </>
-              )}
-
-              <span className="text-[#697386]">SQLite Path:</span>
-              <span className="text-[#9aa3b2]">{settings.dbPath}</span>
+            <div className="space-y-3">
+              <div className="text-xs font-medium text-slate-600">Backup &amp; Reset</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={importRef}
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleImportProfileJson(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => importRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Upload className="h-3.5 w-3.5 text-slate-500" />
+                  Import Profile (.json)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportProfileJson}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5 text-slate-500" />
+                  Export Profile (.json)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetBlank}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 whitespace-nowrap"
+                >
+                  <FilePlus2 className="h-3.5 w-3.5" />
+                  Clear All Fields
+                </button>
+              </div>
             </div>
 
-            <p className="text-xs leading-relaxed text-[#9aa3b2]">
-              No <span className="font-mono text-[#e6e9ef]">.env</span> setup is required to run locally. Click{' '}
-              <span className="text-[#e6e9ef]">Configure AI Engine</span> to switch between zero-cost Manual Batch, Local Ollama / LM Studio, or any OpenAI-compatible external API with BYO Key.
-            </p>
+            <div className="font-mono text-xs text-slate-400">
+              Local storage: {settings.dbPath}
+            </div>
           </div>
-        </section>
-      </div>
+        )}
+      </section>
     </form>
   );
 }
